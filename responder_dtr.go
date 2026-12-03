@@ -3,6 +3,7 @@ package shnsdk
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/SmartHealthNetwork/shn-sdk/internal/splice"
 )
@@ -239,10 +240,24 @@ func (w *packageWalk) resource(n splice.NodeID) {
 	}
 }
 
+// nextQuestionInputNames are the names a $next-question round carries its
+// QuestionnaireResponse under, read whatever the round's line:
+//   - "in": DTR 2.1.0's dtr-next-question-input-parameters profile;
+//   - "questionnaire-response-in": DTR 2.1.0's OperationDefinition
+//     DTR-Questionnaire-next-question;
+//   - "questionnaire-response": SDC 3.0.0's OperationDefinition
+//     Questionnaire-next-question (the operation DTR 2.0.1 uses), and DTR
+//     2.2.0's profile and OperationDefinition.
+//
+// The gateway engine reads the same set (nextQuestionInputNames,
+// workstream_pa_dtr_next_question.go).
+var nextQuestionInputNames = []string{"in", "questionnaire-response-in", "questionnaire-response"}
+
 // nextQuestionInput returns the QuestionnaireResponse of an SDC
 // $next-question input: a bare QuestionnaireResponse, or a Parameters with
-// exactly one questionnaire-response parameter. The bytes are the request's
-// own.
+// exactly one parameter under a name in nextQuestionInputNames. A Parameters
+// carrying it under two such parameters can be read two ways, and is not
+// read. The bytes are the request's own.
 func nextQuestionInput(body []byte) ([]byte, bool) {
 	d, err := splice.Scan(body, splice.DefaultLimits())
 	if err != nil || d.Kind(d.Root()) != splice.KindObject {
@@ -258,7 +273,7 @@ func nextQuestionInput(body []byte) ([]byte, bool) {
 		}
 		found := 0
 		for _, p := range d.Elems(params) {
-			if docString(d, p, "name") != "questionnaire-response" {
+			if !slices.Contains(nextQuestionInputNames, docString(d, p, "name")) {
 				continue
 			}
 			found++

@@ -4,10 +4,10 @@
 Network without running the Smart Gateway binary. The details here match the current
 public SDK and network behavior; field names and endpoint paths are exact.
 
-**Scope:** Preview environment — synthetic data only. This document specifies the **general participant wire contract**
+**Scope:** The participant wire contract for both SHN networks: preview (synthetic data only) and
+production. This document specifies the **general participant wire contract**
 (identity, per-operation authorization, sealed envelopes, payload-blind routing); the worked flows
-are the first workflow delivered on it, Prior Authorization (Da Vinci CRD+DTR+PAS, PDex). Not for
-production deployment.
+are the first workflow delivered on it, Prior Authorization (Da Vinci CRD+DTR+PAS).
 
 ---
 
@@ -362,6 +362,12 @@ network's deploy, a refusal answered `application/json` with `{"error": …}` al
 a client that checks a refusal's Content-Type for `application/json` must accept
 `application/problem+json`.
 
+**Route-bound assertions.** Every route above that takes a holder-self or
+Trust-admin assertion also refuses one whose route binding (`htm`, `htu`, §3.1)
+does not admit the request: `403` on a holder-self route and `401` on a
+Trust-admin route, whose `type` ends `route-binding`. The per-route tables below
+do not repeat it.
+
 **Signing keys are kept.** The registrar keeps every signing key (`signPub`) it
 gives a holder, after a rotation, a revocation or a deregistration too, so the
 network can still authenticate the audit records a holder signed with a key it
@@ -409,6 +415,7 @@ Body (JSON, all keys base64-standard-encoded):
 | `legs` | **Optional** JSON array of the request legs this holder takes as recipient, each named by its flat transaction type (`"cdex-attachment-submit"`, never a `pa.`-prefixed name). **Self-declared** by the system answering at `baseURL`: from shn-gateway v1.1.0, a Smart Gateway declares its own as it starts (`PUT /register/{id}/capabilities`, §2.4), and a registration the SDK builds leaves it absent. **Absent and empty differ.** Absent (or `null`) declares no list, the registration of a build older than this field; `[]` declares that the holder takes none. The Hub refuses a leg the network marks with the release that brings it (today `cdex-attachment-submit`, since 1.1.0, `cdex-attachment-request`, since 1.5.0, `cdex-task-status`, since 1.12.0, `cdex-task-subscribe` and `cdex-task-signal`, each since 1.13.0, and `pas-subscription-subscribe`, `pas-subscription-signal` and `pas-subscription-notify`, each since 1.16.0) to a recipient whose list lacks it, and to one that declares no list (§6.1). Every other leg is routed whatever the holder declares. On a rotation, absent `legs` keeps the legs held (§2.4). Each element must be a leg of the network, named once, whose row (§4.3) names the holder's `role` for its recipient: a payer declares no leg a provider answers, and the reverse. Outside the PoP signing payload. |
 | `payerIds` | **Optional, `role=payer` only.** JSON array of `{ "system", "value" }` payer identifiers this holder is routed to for (§1a personas carry the matching `payerId`). **Operator-attested, never self-asserted**: on this admin-gated path the Trust operator attests them in the body; on the self-serve path (§2.3a) they must have been vouched at access-request approval before `/pop` forwards them here. Outside the PoP signing payload. Globally unique — a `(system, value)` already bound to another holder is refused (409 below). At admission the registrar checks only the role and this uniqueness; the entry-shape rules (count, both parts present, no whitespace or `\|`, no repeats) are applied by `PUT /register/{id}/payer-ids` and by the self-serve access request (§2.3a). Preserved across key rotation (§2.4); republished verbatim on `/holders` and projected into the participant directory (§1a). Identities acquired **after** admission are attested through `PUT /register/{id}/payer-ids` (§2.4) — same authority — so a payer never re-onboards to become routable on a new one. |
 | `providerIds` | **Not accepted at registration.** A provider's organization NPIs are operator-attested through `PUT /register/{id}/provider-ids` (§2.4), each on the operator's recorded check; a registration carrying the field is refused (400 below). Served on `GET /holders` for `role=provider` only, and preserved across key rotation (§2.4). |
+| `tokenClaims` | **Not accepted at registration** (from the network's deploy). The claims of the network's per-leg token the holder's system understands are declared by that system, at each start (`PUT /register/{id}/capabilities`, §2.4); a registration carrying the field as a list, even `[]`, is refused (400 below). Served on `GET /holders` as declared, and kept across key rotation (§2.4). |
 | `admission` | **Optional; the Accounts service's only** (from the network's deploy). How the holder was admitted, from a closed set: `"self-onboarded"`, a developer's own registration through the Accounts service, or `"provisioned"`, a hosted tenant's, by SHN Cloud. Under the Trust operator's own key the registrar records `operator` whatever the body says. Absent or `null` under the Accounts service's key records none, and a holder with none recorded is unknown, never read as either. Recorded with the registration and shown on the operator's admin read; never served on `GET /holders`. Outside the PoP signing payload. |
 | `pop` | Base64 Ed25519 **proof-of-possession** signature over the canonical registration payload, made with the private key for the `signPub` being registered (see below) |
 
@@ -447,6 +454,7 @@ Rejection cases:
 | `legs` breaks its rules | 400 (`"legs: \"<name>\" is not a leg of the network"`, `"legs: \"<name>\" is a staged name; declare the leg's flat name"`, `"legs: \"<name>\" is declared twice"`, `"legs: \"<name>\" is answered by <roles>, and this holder is registered as <role>"` and `"legs: \"<name>\" is not a leg the network routes to a recipient"` (both from shn-gateway v1.5.0, the registrar's deploy), `"legs: more than the network has"` or `"legs: an element is longer than any leg's name"`) |
 | `attachmentMaxBytes` carries a value: only the holder's system declares it (§2.4) | 400 (`"attachmentMaxBytes is declared by the holder's system (PUT /register/{id}/capabilities), not by a registration or rotation"`) |
 | `cdsServices` present, even `null` or `[]`: only the holder's system declares its CDS service listing (§2.4) (from the network's deploy) | 400 (`"cdsServices is declared by the holder's system (PUT /register/{id}/capabilities), not by a registration or rotation"`) |
+| `tokenClaims` present as a list, even `[]`: only the holder's system declares the token claims it understands (§2.4) (from the network's deploy) | 400 (`"tokenClaims are declared by the holder's system (PUT /register/{id}/capabilities), not by a registration or rotation"`) |
 | `id` or `baseURL` contains a control character | 400 (`"id/baseURL must not contain control characters"`) |
 | `baseURL` is not an acceptable public https URL (scheme, userinfo, private/unresolvable address) | 400 — body `{"error":"invalid baseURL: <reason>"}`; the `"invalid baseURL: "` prefix is the stable contract, the reason tail may evolve |
 | `encPub` / `signPub` malformed (not valid base64 / wrong length) | 400 (`"malformed encPub/signPub"`) |
@@ -479,12 +487,14 @@ registrar holds them (absent for a holder that declares none, `[]` for one that 
 none), its `attachmentMaxBytes` when its system declared one (§2.4), from the network's
 deploy, its `cdsServicesDigest` when its system declared a CDS
 service listing (§2.4: the row names the listing by its digest and never carries it; the
-listing is served at `GET /holders/{id}/cds-services`, below), for payers,
+listing is served at `GET /holders/{id}/cds-services`, below), from the network's
+deploy, its `tokenClaims` as its system declared them (§2.4: absent when it declared
+none, `[]` when it declared that it understands none), for payers,
 the operator-attested `payerIds`, and, for providers, the operator-attested
 `providerIds` (§2.4). A founding holder's row is its manifest record, with the
 `requestFrames` its own system declared when it declared a set, and, from the network's
 deploy, the `cdsServicesDigest` of the listing it declared when it
-declared one (`PUT /register/{id}/capabilities`, §2.4).
+declared one and the `tokenClaims` it declared (`PUT /register/{id}/capabilities`, §2.4).
 
 **`GET /holders/{id}/cds-services`** — public, no credential, from the network's
 deploy. Returns the CDS service listing holder `{id}`'s own system declared
@@ -512,6 +522,13 @@ or weak, naming another digest. Anything else is `ErrCDSServicesIntegrity` and n
 returned; a `404` is `ErrNoCDSServices`. A fetch can fail so when the holder declared
 again after the feed was read: read the feed again and fetch the digest it names now.
 
+From shn-sdk v1.19.0, the SDK decodes a row's `tokenClaims` into
+`Holder.TokenClaims`, absent (nil) and `[]` distinct, and `Holder.DeclaresTokenClaim`
+reports whether the row declares a claim: a row without the field, from a registrar that
+predates it or for a holder whose system declared none, declares no claim, and neither does
+`[]`. `RegistryEntry.TokenClaims` and `RegistryEntry.DeclaresTokenClaim` carry the same,
+for whoever fills a peer cache from the feed; the SDK does not fill one itself.
+
 From shn-sdk v1.7.0, the SDK decodes a row's `providerIds` into `Holder.ProviderIDs`: the
 organization identifiers a provider is operator-attested for, each a `{ "system", "value" }`
 pair (`ProviderIdentifier`, the shape of `payerIds`). It also carries a
@@ -525,9 +542,9 @@ serves the field for a provider an operator has attested through
 appended; the **manifest base is immutable at runtime** (founding holders are never
 overwritten or deleted by the poller). The parts of a founding holder's row that its
 own system sets are its request frames and, from the network's deploy,
-its `cdsServicesDigest` (§2.4): `GET /holders` serves what it declared, which is what
-every peer reads, while the Hub and Authorization Framework, which read neither, keep the
-manifest's record. Dynamic holders can be **removed** via the
+its `cdsServicesDigest` and its `tokenClaims` (§2.4): `GET /holders` serves what it
+declared, which is what every peer reads, while the Hub and Authorization Framework, which
+read none of them, keep the manifest's record. Dynamic holders can be **removed** via the
 lifecycle endpoints in §2.4; on the next poll the Hub and Authorization Framework
 converge to the registrar feed and drop the holder. A dynamic holder can also
 **rotate its keys in place** via `PUT /register/{id}` (§2.4); the new keys converge
@@ -951,8 +968,10 @@ about them, and the registrar keeps them, so a rotation by a build that does not
 declare legs never takes them from the system that declared them
 (`PUT /register/{id}/capabilities` below). A rotation never changes the declared
 `attachmentMaxBytes` — a rotation body may repeat the value held, and one carrying
-another is refused `400` — and keeps the issue time of the last capabilities
-declaration.
+another is refused `400` — nor, from the network's deploy, the declared `tokenClaims`: a
+rotation body may repeat the claims held, as `GET /holders` serves them, and one carrying
+others, `[]` where claims are held or claims where none are, is refused `400`. It keeps
+the issue time of the last capabilities declaration.
 
 **Rotation NEVER changes `payerIds`** — they are operator-attested, not
 self-declared (§2.3), so a rotate body may omit them (every library-driven
@@ -985,6 +1004,7 @@ Rejection cases (checks are ordered):
 | `messageFrames`, `contractVersions`, `requestFrames` or `legs` breaks its limits | 400 (the same messages as `POST /register`, §2.3) |
 | `attachmentMaxBytes` present and different from the value held | 400 (`"attachmentMaxBytes is declared by the holder's system (PUT /register/{id}/capabilities), not by a registration or rotation"`) |
 | `cdsServices` present, even `null` or `[]`: a rotation keeps the CDS service listing the holder's system declared (§2.4) (from the network's deploy) | 400 (`"cdsServices is declared by the holder's system (PUT /register/{id}/capabilities), not by a registration or rotation"`) |
+| `tokenClaims` present as a list and not the claims held, `[]` and none held distinct (from the network's deploy) | 400 (`"tokenClaims are declared by the holder's system (PUT /register/{id}/capabilities), not by a registration or rotation"`) |
 | New `encPub` / `signPub` malformed (not valid base64 / wrong length) | 400 (`"malformed encPub/signPub"`) |
 | New `encPub` is a low-order X25519 key (from shn-gateway v1.9.0, the network's deploy); the record held is unchanged | 400 (`"encPub is a low-order X25519 key (all zero, or a point of small order): anything sealed to it can be opened by anyone, so it cannot authenticate this holder; generate a new encryption key pair"`) |
 | `pop` absent or malformed (not valid base64 / empty) | 400 (`"missing registration proof-of-possession"`) |
@@ -1253,6 +1273,24 @@ handlers it has (`Identity.DeclareCapabilities`):
   matching `^[a-z0-9]{1,16}$`, at most 8, each named once. Absent leaves the holder
   no declared set, so its registration's set is its own again (below); `[]` declares
   that the system accepts none. A registrar that predates the field ignores it.
+- `tokenClaims` — **optional**, from shn-sdk v1.19.0
+  (`CapabilityDeclaration.TokenClaims`): the claims of the network's per-leg token (§4.2)
+  the holder's running system understands, beyond those every release knows, as its full
+  set, each token matching `^[a-z0-9]{1,16}$`, at most 8, each named once; `DeclareCapabilities`
+  refuses a set that breaks these rules before anything is sent. A release that does not
+  know a claim cannot verify a token that carries it (§4.4), so the network reads this
+  declaration to add a claim to a token only where the holders it concerns declare it; it
+  adds none today. A release that understands the `custodian` claim declares `"custodian"`:
+  the SDK's `SupportedTokenClaims` lists the claims it understands (`TokenClaimCustodian`).
+  Absent declares none, and the holder then has none declared: a system rolled back to a
+  release that does not send `tokenClaims` clears, at its first start, the claims a later
+  release declared. `[]` declares that the system understands none; neither declares a
+  claim. A registrar that predates the field ignores it, so the holder has none declared,
+  and the claims `DeclareCapabilities` returns are then nil whatever was sent. From the
+  network's deploy, the registrar holds the set as declared and serves it in the holder's
+  row (`tokenClaims`, §2.3); there is no registration's set beside it. A holder reads its
+  own declared claims there, on `GET /holders`: its own read of its registration
+  (`GET /register/{id}`) does not return them. A Trust operator can clear them (below).
 - `cdsServices` — **optional**, from shn-sdk v1.11.0
   (`CapabilityDeclaration.CDSServices`): the CDS Hooks service listing the holder's own
   system serves, the `services` array of its `GET {CDS base}/cds-services`, as that system
@@ -1295,8 +1333,8 @@ and so does the holder's own read of its registration (`GET /register/{id}` abov
 **A founding holder** declares its request frames the same way: what its running
 system accepts can differ from the set the manifest stamps for the network's build,
 and only that system can say. For a founding holder, `requestFrames` is applied, and,
-from the network's deploy, `cdsServices` too, as its own system's
-listing, which the manifest does not state; nothing else the declaration states is.
+from the network's deploy, `cdsServices` and `tokenClaims` too, as its own system's
+listing and claims, which the manifest does not state; nothing else the declaration states is.
 The declaration's `legs` and `attachmentMaxBytes` are checked as for any holder and
 answered with the manifest's values, which stand: a gateway declares the legs its
 settings take, which can be fewer than the legs the manifest gives its role, and
@@ -1312,10 +1350,13 @@ holder's system has declared one. The assertion is verified against the manifest
 
 The declaration REPLACES `legs` and `attachmentMaxBytes`, whatever set them before, and,
 as above, the declared request frames, and, from the network's
-deploy, the CDS service listing: one without `attachmentMaxBytes` declares no limit, and
-one without `cdsServices` leaves the holder no listing. A registration never carries the
-limit or the listing, and a rotation keeps the limit, the listing and, unless its body
-carries a list, the legs: what a rotation does not state stays as the holder's system declared it, because clearing it
+deploy, the CDS service listing and the token claims: one without `attachmentMaxBytes`
+declares no limit, one without `cdsServices` leaves the holder no listing, and one without
+`tokenClaims` leaves it none declared. The parts of one declaration are held together: an
+undone declaration (its record not appended) gives back the one before it, and an undone
+revocation or deregistration gives back the declaration it took out, whole.
+A registration never carries the limit, the listing or the token claims, and a rotation
+keeps the limit, the listing, the token claims and, unless its body carries a list, the legs: what a rotation does not state stays as the holder's system declared it, because clearing it
 would read as a holder that declares nothing.
 
 Auth: holder-self, as for rotation: the `X-Holder-Assertion` header must be signed by
@@ -1350,7 +1391,10 @@ holds one; it never carries the listing itself. `GET /holders` carries it at onc
 (§2.3). From shn-sdk v1.11.0, when the answer names a CDS service listing by its digest
 (`cdsServicesDigest`, `CapabilityDeclaration.CDSServicesDigest`), `DeclareCapabilities`
 requires it to be the digest of the listing declared, and refuses a malformed one or one
-named when none was declared; an answer that names none is returned as it is.
+named when none was declared; an answer that names none is returned as it is. From the
+network's deploy, the answer also carries `tokenClaims` as stored, without them when the
+declaration carried none (`[]` is answered as `[]`); from shn-sdk v1.19.0,
+`DeclareCapabilities` returns them as `TokenClaims`.
 
 Rejection cases (checks are ordered):
 
@@ -1361,7 +1405,7 @@ Rejection cases (checks are ordered):
 | No such holder | 404 (`"no such holder"`) |
 | Assertion missing, not signed by `{id}`'s **current** `signPub` (a founding holder's: the manifest's), `holderId != {id}`, for another audience, expired, its `jti` already used, or not bound to this exact body | 403 (`"a holder may only declare its own capabilities, in the body its assertion binds"`) |
 | Body is not valid JSON | 400 (`"bad request body"`) |
-| A founding holder's declaration states a field of its record other than `legs`, `attachmentMaxBytes`, `requestFrames` and `cdsServices` (an earlier deploy's registrar ignores `cdsServices`) | 409 (`"founding holder, manifest-authoritative"`) |
+| A founding holder's declaration states a field of its record other than `legs`, `attachmentMaxBytes`, `requestFrames`, `tokenClaims` and `cdsServices` (an earlier deploy's registrar ignores `cdsServices` and `tokenClaims`) | 409 (`"founding holder, manifest-authoritative"`) |
 | `legs` absent or `null` | 400 (`"legs required (an empty array declares it takes none)"`) |
 | `legs` breaks its rules | 400 (the `legs:` messages of `POST /register`, §2.3) |
 | `attachmentMaxBytes` is `null` | 400 (`"attachmentMaxBytes: null is not a size; omit it to declare none"`) |
@@ -1373,6 +1417,11 @@ Rejection cases (checks are ordered):
 | `requestFrames` has more than 8 tokens | 400 (`"too many requestFrames"`) |
 | A `requestFrames` token does not match `^[a-z0-9]{1,16}$` | 400 (`"requestFrames token must match ^[a-z0-9]{1,16}$"`) |
 | A `requestFrames` token is named twice | 400 (`"requestFrames: \"<token>\" is named twice"`) |
+| `tokenClaims` is `null` (from the network's deploy, as each `tokenClaims` row; its refusal `type` ends `invalid-token-claims`) | 400 (`"tokenClaims: null is not a set; omit it to declare none, or send [] to declare it understands none"`) |
+| `tokenClaims` is not a list of strings | 400 (`"tokenClaims: must be a list of tokens"`) |
+| `tokenClaims` has more than 8 tokens | 400 (`"too many tokenClaims"`) |
+| A `tokenClaims` token does not match `^[a-z0-9]{1,16}$` | 400 (`"tokenClaims token must match ^[a-z0-9]{1,16}$"`) |
+| A `tokenClaims` token is named twice | 400 (`"tokenClaims: \"<token>\" is named twice"`) |
 | The body names `cdsServices` more than once, in any letter case, so it names no one listing (from the network's deploy), refused on message integrity | 400 (`"cdsServices: the declaration names it more than once, so it names no one listing"`) |
 | `cdsServices` breaks its rules (§2.4 `cdsServices`; from the network's deploy), refused on message integrity; `<i>` counts entries from 0 | 400, in this order: not valid UTF-8 (`"cdsServices: not valid UTF-8, so it cannot be read unambiguously"`); `null` (`"cdsServices: null is not a listing; omit it to declare none, or send [] to declare a listing with no services"`); over 64 KiB compacted (`"cdsServices: <n> bytes compacted, more than 65536"`); not an array (`"cdsServices: not a JSON array"`); one object names a member twice, at any depth, two spellings of one name (a `\u` escape and its character) included (`"cdsServices: an object names the member \"<name>\" twice, so it cannot be read unambiguously"`); an entry that is neither an object nor `null`, anywhere in the array (`"cdsServices: an entry is not an object"`). Then entry by entry, from entry 0, the first entry that breaks a rule is refused, its rules checked in this order: a `null` entry (`"cdsServices: entry <i> is not an object"`); no `id` or no `hook` that is a non-empty string, the member named exactly (`"ID"` is not `"id"`) (`"cdsServices: entry <i> names no id (a non-empty string)"`, then `"cdsServices: entry <i> names no hook (a non-empty string)"`); an id an earlier entry names (`"cdsServices: entry <i> names an id an earlier entry names"`). (A value that is not JSON is refused as a body that is not valid JSON, above.) |
 | The assertion was issued at or before the one that carried the declaration held | 409 (`"a newer or the same capabilities declaration is already stored"`) |
@@ -1404,6 +1453,32 @@ only once the record is appended.
 | Success | 204 (No Content) |
 
 The clear is audited as `request-frames-cleared`, naming the credential's label (§2.5).
+
+**A Trust operator's clear of the declared token claims** (from the network's deploy).
+`DELETE /admin/holders/{id}/declared-token-claims`, with the Trust operator's admin
+credential, removes the token claims a holder's own system declared, so it has none
+declared. It is the remedy for stale claims the holder's system cannot replace itself: its
+declarations are refused `409` because its clock is behind the issue time of the one held,
+or it was rolled back to a release that does not declare its capabilities at all. It
+answers, locks and records as the clear of the declared request frames above does: a holder
+with no declared claims is answered `204` too, the clear is recorded either way, and it is
+kept only once the record is appended. A declaration after it declares the claims again.
+From the network's deploy, it clears a founding holder's too: a founding holder's token
+claims are its own system's declaration, never the manifest's, so the clear removes them and
+nothing else, its record staying the manifest's and its declared request frames and CDS
+service listing its own (until then, a founding holder was refused `409`). The clear of the
+declared request frames still refuses a founding holder.
+
+| Condition | Status |
+|---|---|
+| No valid Trust admin credential | 401 (`"missing or invalid Trust admin credential"`) |
+| A Trust admin credential other than the operator's (the Accounts service's) | 403 (`"declared token claims are cleared by a Trust operator only"`) |
+| `{id}` is neither a founding nor a registered holder | 404 (`"no such holder"`) |
+| Lifecycle audit append failed (the clear is not kept) | 502 (`"lifecycle audit failed"`) |
+| Registrar store unavailable, before the record or after it (a retry records again) | 503 (`"store error"`) |
+| Success | 204 (No Content) |
+
+The clear is audited as `token-claims-cleared`, naming the credential's label (§2.5).
 
 **`PUT /register/{id}/lease`** — a holder's own renewal of its registration (from the
 network's deploy): proof, by the holder's current key, that it is alive.
@@ -1487,6 +1562,7 @@ Every lifecycle transition — `registered`, `revoked`, `deregistered`, `rotated
 `provider-ids-withheld` (a rolled-back removal restored a provider without its identifiers, §2.4),
 `test-participant-marked` and `test-participant-unmarked` (a `PUT /register/{id}/test-participant`, §2.4),
 `request-frames-cleared` (a Trust operator's `DELETE /admin/holders/{id}/declared-request-frames`, §2.4),
+`token-claims-cleared` (from the network's deploy, a Trust operator's `DELETE /admin/holders/{id}/declared-token-claims`, §2.4),
 `renewed` (a holder's own `PUT /register/{id}/lease`, §2.4) — is signed
 by the registrar with its own signing key (public key = the manifest `registrarPub`,
 which the Audit Plane trusts as a signer; distinct from `auditSignPub`, the key the
@@ -1659,6 +1735,8 @@ type Assertion struct {
     Expiry   time.Time `json:"expiry"`
     JTI      string    `json:"jti"`
     BodyHash string    `json:"bh,omitempty"`
+    Method   string    `json:"htm,omitempty"`
+    Path     string    `json:"htu,omitempty"`
     Sig      []byte    `json:"sig"`
 }
 ```
@@ -1668,11 +1746,12 @@ type Assertion struct {
 — no whitespace between tokens — built by these rules:
 
 - Members appear in exactly this order: `holderId`, `audience`, `issuedAt`,
-  `expiry`, `jti`, `bh`, `sig`.
+  `expiry`, `jti`, `bh`, `htm`, `htu`, `sig`.
 - `sig` is **present with the value `null`**: the payload ends `,"sig":null}`. It
   is not omitted and not an empty string.
 - `bh` appears only when the assertion is body-bound (below); otherwise the member
-  is **absent** — never `"bh":""` or `"bh":null`.
+  is **absent** — never `"bh":""` or `"bh":null`. The same holds for `htm` and
+  `htu`, which appear only when the assertion is route-bound (below).
 - `issuedAt` and `expiry` are RFC 3339 timestamps in UTC with the `Z` suffix,
   in the header you send as well as in the signed bytes (a verifier re-encodes the
   header's own timestamps, so a header written with an offset is verified against
@@ -1709,7 +1788,39 @@ byte-identically whether or not an integration ever uses body binding, and a
 verifier that is not body-bound does not inspect it. The registrar, Authorization
 Framework and Hub endpoints in this document are not body-bound, apart from the
 registrar's `PUT /register/{id}/capabilities` (§2.4); the Global Person Consent service's
-`POST /check` is (each refuses a missing or mismatched `bh`).
+`POST /check` is (each refuses a missing or mismatched `bh`). `POST /check` also binds its
+caller: a facility's check is verified under the key the registry holds for the holder its
+assertion names, and is answered only about that facility's own records (`custodian` is its
+own holder id); see the 2026-12-02 changelog entry (§9).
+
+**`htm`, `htu` — route binding (OPTIONAL, registrar audience).** A
+`registrar`-audience assertion may name the one route it authorizes: `htm` is the
+request's HTTP method as sent (`PUT`; a `HEAD` is not a `GET`) and `htu` its path as
+sent, percent-encoding included, with no scheme, host or query
+(`/register/acme-provider/lease`; for the id `acme provider/1`,
+`/register/acme%20provider%2F1`). Encode every character a path must encode: a path
+sent with one left unencoded is compared in its encoded form. Both are stamped
+before signing, so the signature covers them; §3.5 has a worked example. The path is the route's own, not a URL,
+because a holder reaches the registrar at more than one address, and its
+`audience` already names the registrar. The registrar checks them on every route
+that takes a holder-self or Trust-admin assertion (§2.3, §2.4):
+- an assertion naming both is admitted only on exactly that method and path. One
+  captured on its way to one route cannot be spent at another: a renewal is not a
+  deregistration, and an admission of one holder is not the revocation of another;
+- an assertion naming only one of the two is refused;
+- an assertion naming neither is admitted as before, unless the registrar
+  requires route binding, which it does not (a setting per kind of assertion, off).
+
+A route-binding refusal is the registrar's `403` on a holder-self route and `401`
+on a Trust-admin route, its problem `type` ending `route-binding` and its `error`
+`"the assertion's route binding (htm, htu) does not admit this request"`; its
+primitive is authentication. The registrar checks the binding after the signature
+and before it uses the `jti`, so an assertion refused at another route is still
+admitted once at its own. No other verifier reads `htm` or `htu`. A verifier
+that does not know them drops them when it decodes the assertion, so their
+signature fails: send them only to a registrar that admits them (the changelog
+records when each environment does). The SDK and the network's own issuers do
+not send them yet.
 
 Verifier-enforced bounds:
 
@@ -1861,6 +1972,15 @@ The same assertion made body-bound to the 2-byte request body `{}` carries
 <!-- signing-vector: assertion-bh-signed -->
 ```text
 {"holderId":"acme-provider","audience":"hub","issuedAt":"2026-06-06T13:55:00Z","expiry":"2026-06-06T14:00:00Z","jti":"Yk3pQ1f8r2N5vXzA7bQwLg","bh":"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","sig":null}
+```
+
+The same assertion addressed to the registrar and route-bound to `PUT
+/register/acme-provider/lease` carries `audience` `registrar`, `htm` `PUT` and `htu`
+`/register/acme-provider/lease`, placed between `jti` and `sig`. The bytes signed are:
+
+<!-- signing-vector: assertion-route-signed -->
+```text
+{"holderId":"acme-provider","audience":"registrar","issuedAt":"2026-06-06T13:55:00Z","expiry":"2026-06-06T14:00:00Z","jti":"Yk3pQ1f8r2N5vXzA7bQwLg","htm":"PUT","htu":"/register/acme-provider/lease","sig":null}
 ```
 
 ---
@@ -2063,6 +2183,7 @@ type Token struct {
     PayloadHash   string    `json:"payloadHash"` // sha256hex(ciphertext)
     Expiry        time.Time `json:"expiry"`
     Involvement   string    `json:"involvement,omitempty"` // only on a token for another patient the leg involves (§5.1)
+    Custodian     string    `json:"custodian,omitempty"`   // only on a consent-gated leg's tokens, with the network's setting on (below)
     Signature     []byte    `json:"signature"`
 }
 ```
@@ -2071,6 +2192,21 @@ type Token struct {
 (§5.1); such a token travels only to the Hub, never as a leg's own token, and
 `VerifyBound` and `VerifyBoundNoPayload` refuse it when a recipient verifies a
 leg. The Hub refuses a leg whose own token carries one (§5.1).
+
+`Custodian` names the holder whose records a consent-gated operation discloses
+(`federated-query-submit`): the custodian the patient's consent was selected by.
+The SDK knows the field from shn-sdk v1.19.0. A participant on an earlier
+release drops it whenever it decodes and re-encodes a token, to verify one or to
+carry its own in an envelope, so the re-encoded bytes differ and the signature
+fails: its verification refuses the token, and the Hub refuses a leg it carried.
+From the network's deploy, the Authorization Framework can mint it, behind a
+network setting that stays off until participants run a release that knows it,
+and this changelog will say so one release ahead. Even then it mints it only
+for a pair that can verify it: on a consent-gated operation's token, and on each
+of its involved-patient tokens, when both the requesting holder and the
+custodian declare the `custodian` token claim (§2.4 `tokenClaims`). Every other
+token carries none and is minted as before. A federated query whose token names
+a custodian goes only to that custodian (§6.1).
 
 `Holder` is stamped by the Authorization Framework from the verified assertion —
 never a client-supplied field. The Hub asserts `token.Holder == envelope.Sender`
@@ -2084,9 +2220,9 @@ so a holder cannot route an envelope using another holder's token.
 **Signing payload — the exact bytes `signature` covers.** The same rule as the
 holder assertion (§3.1): the token encoded as compact JSON, members in exactly
 this order — `operation`, `scope`, `subject`, `frame`, `correlationId`, `holder`,
-`consentRef`, `payloadHash`, `expiry`, `involvement`, `signature` — with
-`"signature":null`. `consentRef` and `involvement` appear only when non-empty;
-`payloadHash` is always present. `expiry` is RFC 3339 in UTC with `Z` and, as the Authorization Framework
+`consentRef`, `payloadHash`, `expiry`, `involvement`, `custodian`, `signature` —
+with `"signature":null`. `consentRef`, `involvement` and `custodian` appear only
+when non-empty; `payloadHash` is always present. `expiry` is RFC 3339 in UTC with `Z` and, as the Authorization Framework
 mints it, usually carries fractional seconds, written without trailing zeros.
 Verifiers decode the token JSON, re-encode it by these rules, and verify
 `signature` with the Authorization Framework key (§4.5) over the result — so
@@ -2133,7 +2269,7 @@ list of transaction types and the authority each side needs: the Hub and the
 authorization policy enforce it, the discovery descriptor's operations derive
 from it, and a new transaction type is added there. Each transaction type belongs to
 one workstream: `federated-query` to Federated Query Services (`fqs`), the others to
-Prior Authorization (`pa`). Every leg is a provider's request but three: from shn-gateway
+Prior Authorization (`pa`). Every leg is a provider's request but five: from shn-gateway
 v1.5.0, `cdex-attachment-request` is the payer's, a CDex 2.1.0 Task Attachment Request for the
 provider's own Task endpoint, routed only to a provider whose registry entry lists the leg
 (§2.3 `legs`); from shn-gateway v1.12.0, `cdex-task-status` is the payer's FHIR read or
@@ -2142,7 +2278,10 @@ answer's does (§4.1, §6.1c). And from shn-gateway v1.13.0, `cdex-task-subscrib
 payer's topic Subscription to the changes of its Tasks at the provider, on the HRex Task topic,
 routed the same way: its create, read, vread, update, delete, search and instance `$status` at
 the provider's own Subscription endpoint (§6.3). Neither its request nor its answer names a
-patient (§4.1, §6.1).
+patient (§4.1, §6.1). And from shn-gateway v1.16.0, `pas-subscription-signal` and
+`pas-subscription-notify` are the payer's: to a provider's Subscription to the PAS topic, its
+notifications without content (a handshake, a heartbeat or an `id-only` event) and those that
+carry a decision (§6.3).
 
 Each transaction type has a second name: its workstream's prefix, a dot, and the name
 the table lists (`pa.pas-claim`, `fqs.federated-query`). Wire protocol 2.0.0 names a leg
@@ -2740,13 +2879,46 @@ gateway records this refusal as
 envelope budget's refusal (§5).
 
 **A leg for another role.** From shn-gateway v1.5.0 (the network's deploy of that
-release, whatever release a gateway runs), between steps 3 and 4, before the check below, the Hub
+release, whatever release a gateway runs), between steps 3 and 4, after the custodian check and before the
+check of the legs a recipient takes (both below), the Hub
 checks the recipient's registered `role` against the roles the leg's row (§4.3) names
 for its recipient, for every leg. A recipient of another role, or registered with
 none, is never contacted, whatever legs it declares: the Hub appends a `"refused"`
 request record and answers `422` with `X-SHN-Delivered: no`:
 
 - `{"error":"the recipient cannot take <leg>: it is registered as <role>, and <leg> is answered by <roles>"}` (from shn-gateway v1.5.0, the network's deploy)
+
+**A token naming another custodian.** From the network's deploy, after step 3, once the
+leg's token and its `involved` list have verified and the envelope is claimed, and before
+the recipient's role and the legs it takes are checked, the Hub holds them to any custodian
+the Authorization Framework signed into them (§4.2), on every leg and at every
+conformance level. A token that names no custodian is unbound and passes, the leg's
+own and an involved patient's alike. The Framework signs in no custodian until the
+network turns on the setting behind it, which stays off until participants run a
+release that knows the field, so until then every token passes this check; even then
+it names a custodian only for a pair that both declare the claim (§4.2). On a
+consent-gated leg (one whose row in §4.3 names a consent; today
+`federated-query`), a leg token that names a custodian goes
+only to that custodian, and an involved patient's token that names a custodian must
+name the leg token's: by the leg token's custodian and the involved token's, X and X
+is routed, X and none is routed, and X and Y, or none and X, is refused. On any other
+leg no token names a custodian. A refused leg's recipient is never contacted: the Hub
+appends a `"refused"` request record under the token's patient and each involved
+patient, and answers `403` with `X-SHN-Delivered: no`:
+
+- `{"error":"authz token's custodian is not the recipient"}`
+- `{"error":"an involved patient's authz token names another custodian"}`
+- `{"error":"authz token names a custodian on a leg that is not consent-gated"}`
+
+It is a refusal on per-leg authority. The Framework mints a custodian only as the
+authorize request names it, so a gateway that names the leg's recipient as the
+custodian, as the Smart Gateway does, never meets it. A Smart Gateway answers its
+caller as it answers every Hub `4xx` about its own standing: `502 hub refused the
+exchange: authz token's custodian is not the recipient` (§6.1b). An answer's token
+names no custodian either: the Hub refuses one that does as it refuses any answer
+whose token does not authorize it (step 6), `502 response leg authorization failed`,
+marked `X-SHN-Delivered: yes`, the answer not delivered and no `answered` record
+written. The Framework never mints one on a response operation.
 
 **A leg its recipient does not take.** Between steps 3 and 4, for a leg the network
 marks with the release that brings it (today `cdex-attachment-submit`, since 1.1.0,
@@ -3715,8 +3887,23 @@ whose own input is the frame body:
 | `operation` | Body |
 |---|---|
 | `questionnaire-package` | the `$questionnaire-package` input `Parameters` (profile `dtr-qpackage-input-parameters`), exactly as the requester built or received it: every `coverage`, `order`, `questionnaire` canonical (a `\|version` kept), `context` and other parameter |
-| `next-question` | the SDC `$next-question` input: a `Parameters` with one `questionnaire-response` parameter, or a bare `QuestionnaireResponse` |
+| `next-question` | the SDC `$next-question` input: a bare `QuestionnaireResponse`, or a `Parameters` carrying it in one parameter named `questionnaire-response` (SDC 3.0.0, which DTR 2.0.1 uses, and DTR 2.2.0); from shn-gateway v1.18.0 and shn-sdk v1.19.0, also one named `in` or `questionnaire-response-in` (DTR 2.1.0) |
 
+- **Next-question names.** A Smart Gateway from shn-gateway v1.18.0 and
+  `shnsdk.Responder` from shn-sdk v1.19.0 read an adaptive round under any of
+  the names above, whatever the round's line, and a Smart Gateway reads the
+  payer's answer as a bare `QuestionnaireResponse` or in one parameter named
+  `out` or `questionnaire-response-out` (DTR 2.1.0), `return` (SDC 3.0.0 and
+  DTR 2.2.0) or `questionnaire-response` (the name the Da Vinci reference
+  payer answers under). A pair on different lines is carried as sent: whether
+  a name fits the line is the validator's judgement, at the participant's own
+  level. A round or an answer that carries its `QuestionnaireResponse` in more
+  than one of these parameters can be read two ways, and is refused at every
+  level on message integrity: `400` for a round, `502` for an answer. Earlier
+  releases read only `questionnaire-response`: they refused a round under
+  another name `400` on authority, and judged an answer under another name, or
+  a bare one, as an answer they could not read (`answer.shape`), so its
+  patient was never compared.
 - **Capability.** A holder that accepts framed DTR operations declares the
   token `"v1op"` in its `requestFrames` list (it satisfies the registrar's
   `^[a-z0-9]{1,16}$` token rule). `"v1op"` is separate from `"v1"`: a holder
@@ -6382,7 +6569,12 @@ applicable IG profiles. The network enforces a **two-gate** posture:
    does not contain, or a code system the validator cannot check, licensed ones
    included), as the validator's recognized code-list issues report it. From
    shn-gateway v0.55.0 that includes a code system the validator does not know
-   (`Terminology_TX_System_Unknown`). Every other FHIR profile issue —
+   (`Terminology_TX_System_Unknown`). From shn-gateway v1.18.0 it also includes
+   a code system a validator on HAPI FHIR 9.0 cannot check, which it reports as
+   `UNKNOWN_CODESYSTEM` with diagnostics saying the code system is unknown and
+   can't be validated, or that a value set could not be expanded because the code
+   system could not be found; at error severity, that message id in any other
+   wording is not included. Every other FHIR profile issue —
    cardinality, fixed and pattern values, slicing, extensions, lengths, any
    other terminology issue, or an issue the gateway cannot classify — and every
    fatal issue refuses at `structural` (from shn-gateway v1.8.0, a profile the
@@ -6441,9 +6633,12 @@ conformance.
 
 ### 8.4 CapabilityStatements
 
-Two surfaces publish a `CapabilityStatement` at `GET /metadata`: a provider
-gateway's Da Vinci ingress and the Hub. A payer's, a facility's or a PHG's gateway
-publishes none. Participants implementing any of these surfaces must
+A provider gateway's Da Vinci ingress and the Hub publish a `CapabilityStatement` at
+`GET /metadata`. From shn-gateway v1.12.0 a payer's gateway whose ingress is enabled publishes
+its CDex ingress statement: at `GET /metadata`, declaring Task `create` only, and at each
+provider's base, `GET /cdex/provider/{provider}/metadata`, declaring Task `create`, with `read`
+and `vread` where that provider serves them and, from shn-gateway v1.13.0, `Subscription` where
+it takes the payer's Subscription (§6.3). A facility's or a PHG's gateway publishes none. Participants implementing any of these surfaces must
 conform to the declared IG canonicals and profiles. (Before shn-gateway v0.63.0 a
 payer's Smart Gateway also published the CMS-0057 Patient Access statement there,
 declaring `ExplanationOfBenefit` `read` and `search-type`; later releases serve no
@@ -6823,6 +7018,235 @@ property. Until then, build to the rule: preserve what you do not recognise.
 ## 9. Status and roadmap
 
 ### Changelog
+
+- **2026-12-02 — This document's scope is both SHN networks, preview and production.**
+  Documented, with no change in behaviour: the scope line read "Preview environment — synthetic
+  data only … Not for production deployment" and named PDex among the worked flows. It now names
+  both networks, preview (synthetic data only) and production; no gateway builds or declares
+  PDex.
+
+- **2026-12-02 — From shn-gateway v1.12.0, §8.4 names the payer's CDex ingress statement.**
+  Documented, with no change in behaviour: §8.4 said a payer's gateway publishes no
+  `CapabilityStatement`. From shn-gateway v1.12.0 a payer's gateway whose ingress is enabled
+  publishes its CDex ingress statement at `GET /metadata` and at each provider's base, as the
+  shn-sdk v1.11.0 entry's `BuildPayerCDexIngressCapabilityStatement` describes and §6.3 already
+  said of each provider's base.
+
+- **2026-12-02 — From shn-sdk v1.19.0, §4.3 names five legs as the payer's requests.**
+  Documented, with no change in behaviour: §4.3's account of which legs are a payer's requests
+  named three, `cdex-attachment-request`, `cdex-task-status` and `cdex-task-subscribe`. It now also
+  names `pas-subscription-signal` and `pas-subscription-notify`, the payer's requests since
+  shn-gateway v1.16.0, as the leg table and the leg taxonomy already had them.
+
+- **2026-12-02 — From shn-gateway v1.18.0, a code system a validator on HAPI FHIR 9.0 cannot check is read as before (§8.1).**
+  Changed: a validator on HAPI FHIR 9.0 reports a code system it cannot check as one
+  `UNKNOWN_CODESYSTEM` issue, with diagnostics saying the code system is unknown and can't be
+  validated, or that a value set could not be expanded because the code system could not be
+  found, where HAPI FHIR 8.12 passed the same verdict through under another message id. From
+  shn-gateway v1.18.0 the gateway reads that issue as it read the old one: a code outside its
+  code list, recorded at `structural`, and part of a terminology gap when every error in the
+  result is a code the validator could not check or a slice-match consequence of one, as
+  from v1.12.0.
+  An error-severity `UNKNOWN_CODESYSTEM` issue in any other wording, such as the validator's own
+  `A definition for CodeSystem '…' could not be found`, refuses at `structural`, as before. A
+  gateway before v1.18.0 reads the 9.0 issue as `structural`: run the validator tag the gateway
+  release's notes name.
+
+- **2026-12-02 — From the network's deploy, the Global Person Consent service answers a facility's consent check only about the facility's own records, under the key the registry holds for it (§3.1).**
+  Changed: a facility's `POST /check` (its own consent backstop before a disclosure) is
+  verified under the signing key the network's registry holds for the holder its assertion
+  names, and only a holder registered as a `facility` is answered, about a check whose
+  `custodian` is its own holder id. A facility registered after the network was founded is
+  answered once the consent service has read the registrar's holder feed (within seconds of
+  its start); until that first read it is refused `503 {"error":"registry not yet loaded"}`
+  with `Retry-After: 3`, and may retry. Any other caller, a holder of another role, or a
+  signature under another key is refused `401`; a facility asking about another custodian's
+  records is refused `403 {"error":"caller is not the custodian it asks about"}`. The
+  Authorization Framework's checks are unchanged. A gateway's backstop already asks about its
+  own holder id, so nothing you send changes.
+
+- **2026-12-02 — From the network's deploy, a federated query whose token names a custodian goes only to that custodian, and a Trust operator's clear of the declared token claims reaches a founding holder's (§2.4, §4.2, §6.1).**
+  Added: the Authorization Framework can sign `custodian` into a consent-gated operation's
+  token (`federated-query-submit`) and into each of its involved-patient tokens, behind a
+  network setting that stays off until participants run a release that knows the field; even
+  then only for a pair whose requesting holder and custodian both declare the `custodian`
+  token claim (`tokenClaims`), the custodian the request named. Every other token is minted as
+  before. The Hub refuses `403`, on per-leg authority and at every conformance level, a
+  consent-gated leg whose token names a custodian other than its recipient (`authz token's
+  custodian is not the recipient`), one where an involved patient's token names a custodian
+  other than the leg token's, or names one when the leg token names none (`an involved
+  patient's authz token names another custodian`), and a token naming a custodian on any other
+  leg (`authz token names a custodian on a leg that is not consent-gated`), each marked
+  `X-SHN-Delivered: no`, recorded `refused` under the token's patient and each involved
+  patient, and never forwarded. It refuses an answer whose token names a custodian as it
+  refuses any answer whose token does not authorize it (`502 response leg authorization
+  failed`). A token naming no custodian, a leg's own or an involved patient's, is routed as
+  before, so with the mint off nothing changes. A gateway that names the leg's
+  recipient as the custodian, as the Smart Gateway does, never meets these refusals. A later
+  change will refuse a consent-gated token that names no custodian, and this changelog will say
+  so one release ahead.
+  Changed: `DELETE /admin/holders/{id}/declared-token-claims` clears a founding holder's
+  declared token claims, and nothing else of its record or declaration, where it refused a
+  founding holder `409`: a founding holder's claims are its own system's declaration, never the
+  manifest's. The clear of the declared request frames still refuses a founding holder `409`.
+  The network reads a founding holder's declared claims as it reads a registered holder's.
+
+- **2026-12-02 — From shn-sdk v1.19.0, a holder's system declares the token claims it understands, and from the network's deploy, the registrar stores and serves them (§2.3, §2.4).**
+  Added: a capabilities declaration (`PUT /register/{id}/capabilities`) may carry
+  `tokenClaims`, the claims of the network's per-leg token the holder's running system
+  understands, beyond those every release knows. A release that does not know a claim cannot
+  verify a token that carries it, so the network will add a claim to a token only where the
+  holders it concerns declare it; it adds none today. The SDK's `CapabilityDeclaration` gains
+  `TokenClaims`, sent only when set, and `SupportedTokenClaims` lists the claims the library
+  understands, today `TokenClaimCustodian` (`"custodian"`). `DeclareCapabilities` refuses a set
+  of more than 8 tokens, a token that does not match `^[a-z0-9]{1,16}$`, or one named twice,
+  before anything is sent. Absent declares none and `[]` declares that the system understands
+  none; neither declares a claim. The registrar stores the set as declared and serves it in
+  the holder's row on `GET /holders` (`tokenClaims`, absent when none is declared), a founding
+  holder's included. A declaration without `tokenClaims` clears them, so a system rolled back to
+  a release that does not declare them clears, at its first start, the claims a later release
+  declared. A registration may not carry them, and a rotation keeps them. A registrar that
+  predates the field ignores it, and a holder then has none declared. `Holder` and
+  `RegistryEntry` gain `TokenClaims` and `DeclaresTokenClaim`, which reads a row without the
+  field, or with `[]`, as declaring no claim. A Trust operator clears a holder's claims with
+  `DELETE /admin/holders/{id}/declared-token-claims`, the remedy for claims its system can no
+  longer replace (§2.4), audited as `token-claims-cleared`. A Smart Gateway declares them once
+  its release pins an SDK that knows them.
+
+- **2026-12-02 — From shn-sdk v1.19.0, `Token` carries an optional `custodian`, which the network does not mint yet (§4.2).**
+  Added: `Token` gains `Custodian` (`custodian`, `omitempty`), signed after `involvement`. It
+  will name the holder whose records a consent-gated operation discloses, so a federated
+  query's recipient can be held to the custodian the patient's consent was selected by. Every
+  token minted today carries no custodian, so its signed bytes are unchanged and it verifies as
+  before. A participant on an earlier release drops the field whenever it decodes and
+  re-encodes a token, to verify one or to carry its own, and the signature then fails, so take
+  this release before the network mints it. The network will
+  mint it only after participants run a release that knows it, and this changelog will say so
+  one release ahead.
+
+- **2026-11-30 — From shn-gateway v1.18.0 and shn-sdk v1.19.0, a DTR `$next-question` round and its answer are read under every name the DTR lines and SDC publish (§6.3).**
+  Fixed: a round is read bare or under `in` or `questionnaire-response-in` (DTR 2.1.0) or
+  `questionnaire-response` (SDC 3.0.0, which DTR 2.0.1 uses, and DTR 2.2.0), whatever its line,
+  on the provider's DTR ingress, at the payer's gateway and by `shnsdk.Responder`. Before, a round
+  under `in` or `questionnaire-response-in` was refused `400 parse next-question input failed` at
+  every level, recorded as `authority`. An answer is read bare or under `out` or
+  `questionnaire-response-out` (DTR 2.1.0), `return` (SDC 3.0.0 and DTR 2.2.0) or
+  `questionnaire-response` (the name the Da Vinci reference payer answers under). Before, any other
+  answer was one the payer's gateway could not read (`answer.shape`), recorded at `observe`,
+  refused `502` at `structural` and `strict`, and never compared for its patient; a provider's
+  gateway driving the round itself refused it `502` at every level.
+  Changed: a round or an answer carrying its QuestionnaireResponse under more than one of those
+  names can be read two ways and is refused at every level on message integrity: a round `400`,
+  an answer `502` (at the payer's gateway, with the payer's answer recorded `malformed`).
+  Whether a name fits the round's line is the validator's judgement, at the participant's own
+  level. Answers not noted are unchanged.
+
+- **2026-11-28 — From the network's deploy, the registrar admits route-bound assertions (`htm`, `htu`), and from shn-sdk v1.19.0 `Assertion` carries them (§3.1).**
+  Added: a `registrar`-audience assertion may name its route, `htm` (the method) and `htu`
+  (the path as sent, with no scheme, host or query), inside the signed payload. The registrar
+  admits a bound assertion only on that route, refuses a half-bound one, and checks the
+  binding before it uses the `jti`. Its refusal is `403` on a holder-self route and `401` on a
+  Trust-admin route, its `type` ending `route-binding`, on authentication. An assertion that
+  names no route is admitted as before. `Assertion` gains `Method` and `Path`, `omitempty`,
+  so an unbound assertion's signed bytes are unchanged. Nothing sends them yet. A registrar
+  from before this change refuses a bound assertion, which its signature check reads as
+  forged. A later release will require them, and this changelog will say so one release
+  ahead.
+
+- **2026-11-28 — From shn-gateway v1.18.0, a PAS request a gateway cannot read whole is refused on its network primitive on both sides, and an entry after the Claim is the request's own shape (§7a.1).**
+  Changed: on the provider's PAS ingress and the payer's PAS inbound, a `Claim/$submit` Bundle
+  that is not one JSON document, not a `Bundle`, or whose `entry` is not a list, and a Claim naming
+  no patient, are recorded as `authority`; one that repeats a member name or names one in another
+  case, as `integrity`; and one past the relay's carrying limits is refused `400 PAS request is past
+  the relay's carrying limits: it …` (`limit`), where these recorded `other`. Entries are read in
+  document order: one that cannot be read before the first Claim is refused at every level
+  (`authority`); one after it is the request's own shape (`request.shape`: carried at `none`,
+  recorded at `observe`, refused `400 parse bundle entry failed` at `structural` and `strict`),
+  where before each was refused at every level. On the provider's ingress, which routes the request
+  by its first Coverage's payor, an entry that cannot be read and could itself be a Coverage,
+  before the first readable Coverage or in a Bundle where none can be read
+  (`400 PAS bundle's Coverage cannot be read: …`), and a Bundle with no Coverage
+  (`400 PAS bundle carries no Coverage`) are refused at every level (`routing`), in that order: a
+  Bundle whose only Coverage cannot be read is never told it carries none. An unread entry that
+  cannot be a Coverage is read by its place. A payor named by reference beside
+  a part that cannot be read is held to the DTR ingress's payor rule (`422 the coverage's payor
+  cannot be resolved: …`, `routing`). An entry that cannot be read after the first Claim and could
+  itself be a Claim may carry `related[]`, so which leg the request takes cannot be read (`400 PAS
+  bundle has an entry that cannot be read and may be a Claim: …`, `authority`); one that cannot be a
+  Claim leaves the leg to the entries read. A first Claim whose `related[]` cannot be read is refused
+  `400 parse update Claim entry failed` at every level (`authority`), where before it was carried as a
+  submission. On the payer's update leg an entry that cannot be read
+  before the operative update Claim (the first Claim carrying `related[]`) is refused `400 parse
+  update bundle entry failed` at every level (`authority`); after it, it is the request's own shape.
+  A Claim whose `patient` is a `urn:` reference beside an entry whose `fullUrl` is neither a string
+  nor null names no single Patient, refused `400 cannot identify the patient: …` at every level
+  (`authority`); `pas-claim` and the provider's ingress bound and carried it before. Where two network rules refuse one
+  request, the first met in reading order records.
+  A network rule this gateway decides before the request is sealed and sent decides before an
+  opt-in check: the request's own shape, its patient consistency
+  (`patient.mixed`) and a member not held where known members are required wait for the network
+  rules decided before the request is sealed and sent (on the provider's ingress, the line the
+  request is carried at included, where the gateway requires a shared one), and the first of them
+  answers only a request none of those refuses. On the provider's ingress, the recipient's key, the
+  envelope's size and the Authorization Framework's decision on the leg are judged after them, as
+  the request is sealed and sent, and the Hub decides once it is sent. The QR attestation check
+  (`qr.attestation`, refused at `strict`) is not held: on the payer's side it is judged after the
+  checks every inbound leg makes (the Hub's assertion, the envelope and the leg's token) and before
+  the PAS request's own network rules (its read and the patient's binding), and on the provider's
+  ingress, where nothing else is held, before the line the request is carried at. An entry the request's subject read cannot read, after the first Claim, is held
+  before the others: its shape is that entry (`400 parse bundle entry failed` at `structural` and
+  `strict`), never a missing order or Coverage it may be, and at `strict` it answers before
+  `403 inconsistent patient`. On the payer's update leg, an entry only the update's own read leaves
+  unread is held after them (`400 parse update bundle entry failed`).
+  On the provider's DTR ingress, a request without coverage for which the system of record
+  supplies no one payer is now recorded as `routing` with its reason; answers are unchanged.
+
+- **2026-11-27 — From shn-gateway v1.18.0, a provider's DTR ingress and a payer's `$next-question` refuse a request they cannot read whole on its network primitive, and an operation the payer does not serve is routing (§7a.1).**
+  Changed: on the provider's DTR ingress, a `$questionnaire-package` body that is not one JSON
+  document or not a `Parameters`, or whose top-level parameter list cannot be read, is recorded as
+  `authority`; one that repeats a member name, as `integrity`; and one past the relay's carrying
+  limits is refused `400 questionnaire-package request is past the relay's carrying limits: it …`,
+  saying which, recorded as `limit`. A coverage parameter that carries no resource or whose
+  resource is not a Coverage is recorded as `routing`, since the Coverage names the payer the
+  request is addressed to; a coverage resource that is not an object now answers
+  `questionnaire-package coverage parameter is not a Coverage`. An order the ingress cannot read
+  before the patient is bound is `authority`; after a coverage, or an earlier order, binds the
+  patient, it is the request's own shape, as is a nested `part` it cannot read: carried as sent
+  at `none`, recorded at `observe`, refused `400` at `structural` and `strict`, where before each
+  was refused at every level. What it cannot read is passed over, never a stop: every resource
+  after it is still read, for the payer's lookup and the patient fence alike; and a payor
+  Organization reference of any coverage (the EHR's or the system of record's, whether or not
+  that payor carries an identifier too; not a contained `#id` one), in a request part of which
+  could not be read, is refused `422 the coverage's payor cannot be resolved: …` at every level
+  (`routing`) when the request's readable resources do not resolve it, or when it is written
+  relative (`Organization/id`), which an Organization of that id in the unread part would answer
+  too; one resolved by its Bundle entry's exact `fullUrl` is routed as before, unless what could
+  not be read holds a possible twin of that entry (an object whose `fullUrl` is the same, or is
+  neither a string nor null; a carried Bundle's entries that are read are never twins), which is
+  refused too. A resource that is
+  not an object (a string or a list), and a carried Bundle whose entries cannot be read whole (an
+  entry that is not an object or null, an entry whose resource is neither an object nor null or whose `fullUrl`
+  is neither a string nor null, an `entry` that is not a list or is named in another case),
+  count as unread for this rule alone: the patient fence judges them as before, and they are never
+  the request's own shape. The payor may
+  be in such a part, so the system of record is not asked. A routing rule decides before an opt-in
+  check: every opt-in check is held behind the routing rules, so a request a routing
+  rule refuses is refused on `routing` at every level, also where an opt-in check would refuse it
+  (its unread part or a patient id that is not a FHIR id, `request.shape`; an order naming no
+  patient, another patient named or the patient fence, `patient.mixed`; a member the system of
+  record does not hold where known members are required). Those refuse only a request no routing
+  rule refuses, the first one met in the order the request is read answering. The rules on this
+  gateway's own edits (the fill fence, signed content) are judged after them, and the recipient's key,
+  the envelope's size and the leg's authorization as the request is sealed and sent, and what the Hub
+  decides once it is sent. Under enrichment the
+  Patient record is read and appended only once every routing rule has judged the request (none
+  for a request a routing rule refuses; the record appended and the request sent are unchanged), and
+  a failure to read it refuses at `strict` only such a request. On the payer's
+  side, `$next-question` input it cannot read is recorded as `authority` (`integrity` when it
+  repeats a member name), input past the relay's carrying limits is refused `400 next-question
+  request is past the relay's carrying limits: it …` (`limit`), and a request frame naming no
+  operation, or one its DTR leg does not serve, is recorded as `routing`. Answers not noted are
+  unchanged.
 
 - **2026-11-27 — From shn-gateway v1.18.0, a payer's gateway refuses a DTR questionnaire-package request it cannot read whole on its network primitive, and carries one whose only unread part is the request's own shape (§7a.1).**
   Changed: a body that is not one JSON document or not a `Parameters` is recorded as

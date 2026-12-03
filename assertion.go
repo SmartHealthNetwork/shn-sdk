@@ -15,7 +15,7 @@ import (
 // Assertion is a holder's signed identity claim toward an audience (transport
 // identity, FR-3, distinct from per-operation authority — AI-11). Single-sourced
 // in the SDK: the json tags
-// (holderId/audience/issuedAt/expiry/jti/bh/sig), the signing payload, and the
+// (holderId/audience/issuedAt/expiry/jti/bh/htm/htu/sig), the signing payload, and the
 // verifier-enforced bounds live in the SDK so it is wire-identical WITHOUT
 // importing the platform's internal packages. The platform's cross-module
 // parity tests prove the network's verifier accepts an SDK-issued assertion and
@@ -36,7 +36,17 @@ type Assertion struct {
 	// callers and parity vectors are byte-identical (the verifier does not inspect bh;
 	// only a body-bound guard does).
 	BodyHash string `json:"bh,omitempty"`
-	Sig      []byte `json:"sig"`
+	// Method and Path, when set, bind the assertion to one route: Method is the
+	// request's HTTP method (htm) and Path its path exactly as sent, percent-
+	// encoding included, with no scheme, host or query (htu). Both are stamped
+	// BEFORE signing, so Sig covers them. A route-bound verifier refuses an
+	// assertion whose pair is not the request's, or that carries only one of
+	// the two. omitempty keeps them out of the signed bytes when unset, so an
+	// unbound assertion signs byte-identically to one from before the fields
+	// (VerifyAssertion does not inspect them; only a route-bound verifier does).
+	Method string `json:"htm,omitempty"`
+	Path   string `json:"htu,omitempty"`
+	Sig    []byte `json:"sig"`
 }
 
 // MaxAssertionTTL and MaxClockSkew are verifier-enforced bounds on a holder

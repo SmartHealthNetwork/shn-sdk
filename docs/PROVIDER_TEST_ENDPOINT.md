@@ -58,6 +58,7 @@ without deploying anything of your own.
 | `POST /$submit-attachment` | yes | CDex — send documentation to the payer the submission's `PayerId` names (§5.4) |
 | `POST /cdex/payer/{payer}` | yes | CDex — send documentation to the payer this return path names; `/$submit-attachment` may follow it (§5.4) |
 | `GET /cdex/payers` | yes | CDex — the payers that take the submission, each with its return path (§5.4) |
+| `POST /Task` | yes | Federated query — ask a facility for one patient's named records, under that patient's consent (CDex task-based data request; §1.8) |
 | `GET /healthz` | no | Liveness |
 
 **An adaptive questionnaire's rounds.** From shn-gateway v1.8.0 on this endpoint's gateway, a
@@ -77,6 +78,8 @@ base.
 - PAS subscriptions and notifications: a payer's later decision is not pushed to you; ask for
   it with `Claim/$inquire` (§1.6);
 - DTR `Questionnaire/$populate` (and, before shn-gateway v1.8.0, DTR `$next-question`);
+- reading, searching, updating or deleting a `Task`: the answer to `POST /Task` carries the
+  records (§1.8);
 - the CDS Hooks `order-dispatch`, `appointment-book`, `encounter-start` and
   `encounter-discharge` hooks.
 
@@ -99,7 +102,10 @@ does not list, an adaptive questionnaire's address that the table does not list 
 under a base or not, which this endpoint does not offer. These are read in any letter case,
 both as written and with any `.` or `..` segment resolved, and an empty segment (as an
 encoded `//` leaves) is skipped, so neither `/CDEX/payer/{payer}/$submit-attachment` nor
-`/pas/payer/{payer}/%2E%2E/%2E%2E/Claim/$submit` is aliased. Each is answered `404`.
+`/pas/payer/{payer}/%2E%2E/%2E%2E/Claim/$submit` is aliased. Nor is `POST /Task` (§1.8),
+which names a resource type and no operation: it is served at `/Task` only, and a path that
+ends in `/Task` under a base or anything else (`/fhir/Task`, `/Patient/123/Task`) is not.
+Each is answered `404`.
 Nor is a `.` or `..` an id: in a listed path where a payer, line, tag or CDS service id goes,
 or in a further segment of a payer's adaptive address (sent encoded, `%2E` in any case, since
 a literal one is redirected), it names nothing, so the path is answered `404` unmapped and
@@ -343,6 +349,36 @@ and answers the `Parameters` form and a FAIS Bundle `400 parse member failed`. T
 behind `00300` and `00301` have been run with the `CoverageEligibilityRequest` itself, so send
 them that. A request that names no payer the endpoint can route to is
 refused `422` with what is missing, as in §8.1.
+
+### 1.8 Federated query
+
+`POST /Task` is a consented federated query: the Da Vinci CDex task-based data request a
+data consumer sends a data source
+(<https://hl7.org/fhir/us/davinci-cdex/task-based-approach.html>). Send a
+`cdex-task-data-request` `Task` as the body, with the token from §3, as on the other routes.
+It asks for one patient's named records: one `data-query` input, a search for one record type,
+`DiagnosticReport` or `DocumentReference`, over a stated date range
+(`DiagnosticReport?patient=Patient/<id>&date=ge<start>&date=le<end>`), so send one Task per
+record type. Both date bounds are required.
+
+- **The facility.** The Task's `owner` names the facility the query asks, by its participant
+  identifier: `{"identifier": {"system": "http://smarthealth.network/ids/holder", "value": "<id>"}}`.
+  The participant registry, `https://registrar.shn-preview.org/holders`, lists each
+  participant with its role. An owner that names no participant registered as a facility is
+  refused `422 no facility to route the federated query to: …`, saying why.
+- **The patient** is the one `Task.for` names. A `Task.for` that identifies no one is
+  refused `400 cannot identify the patient: …`.
+- **Consent.** The query is answered only under the patient's consent for treatment that names
+  the facility as the custodian of the records and the provider behind this endpoint as the
+  recipient. Without it the query is refused `403 authorization denied` and nothing reaches
+  the facility. The facility's gateway checks that consent again, and that the patient it is
+  asked about is the consented one.
+- **The answer** is the facility's, relayed as it sent it. A facility's gateway answers with
+  your Task fulfilled: `status` `completed`, with the records in a `Bundle` the Task contains
+  and its `output` names. The records come back in this one answer: there is no Task to read
+  later.
+- A Task that is not such a data request (another record type, no date range, more than one
+  `data-query`) is refused `400 federated query rejected: …`.
 
 ---
 

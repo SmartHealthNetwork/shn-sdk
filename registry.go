@@ -29,6 +29,16 @@ type RegistryEntry struct {
 	// AttachmentMaxBytes is the peer's declared attachment content limit
 	// (Holder.AttachmentMaxBytes); nil ⇒ none declared, apply only the sender's ceiling.
 	AttachmentMaxBytes *int64
+	// TokenClaims are the token claims the peer's own system declared it
+	// understands (Holder.TokenClaims); nil ⇒ none declared, empty ⇒ declares
+	// none. Read one with DeclaresTokenClaim.
+	TokenClaims []string
+}
+
+// DeclaresTokenClaim reports whether the peer's own system declared that it
+// understands the token claim (TokenClaims); none declared reads as not.
+func (e RegistryEntry) DeclaresTokenClaim(claim string) bool {
+	return declaresTokenClaim(e.TokenClaims, claim)
 }
 
 // Registry is a concurrency-safe holder registry. It is a value type whose

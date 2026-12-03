@@ -30,9 +30,10 @@ const declaredAttachmentMaxBytes = 1<<53 - 1
 // CapabilityDeclaration is what a holder's own system declares to the
 // registrar about itself (Identity.DeclareCapabilities), each time it starts.
 // It replaces the Legs and AttachmentMaxBytes the registrar holds for the
-// holder, together, and the request frames its system declared: RequestFrames
-// is sent only when present, and a declaration without it leaves the holder
-// no declared set. A registrar that predates the field ignores it.
+// holder, together, and the request frames, token claims and CDS service
+// listing its system declared: RequestFrames, TokenClaims and CDSServices are
+// each sent only when present, and a declaration without one leaves the
+// holder none declared. A registrar that predates a field ignores it.
 type CapabilityDeclaration struct {
 	// Legs are the legs the holder takes as a recipient (Holder.Legs): the
 	// flat transaction types of the request legs its system answers. Always
@@ -55,6 +56,20 @@ type CapabilityDeclaration struct {
 	// field ignores it. Each token matches ^[a-z0-9]{1,16}$, at most 8, each
 	// named once.
 	RequestFrames []string `json:"requestFrames,omitzero"`
+	// TokenClaims are the claims of the network's per-leg token (Token) the
+	// holder's running system understands beyond the ones every release
+	// knows, as its full set: a release that reads a token carrying a claim
+	// it does not know cannot verify it, so the network adds a claim to a
+	// token only for holders that declare it. Declare SupportedTokenClaims,
+	// the claims this library understands. Absent (nil) is not sent and
+	// declares none, so the holder has no declared claims: a system rolled
+	// back to a release that declares its capabilities without token claims
+	// clears, at its first start, the claims a later release declared. An
+	// empty list is sent as [] and declares that the system understands
+	// none. A registrar that predates the field ignores it, and the holder
+	// then has none declared. Each token matches ^[a-z0-9]{1,16}$, at most 8,
+	// each named once.
+	TokenClaims []string `json:"tokenClaims,omitzero"`
 	// CDSServices is the CDS Hooks service listing the holder's own system
 	// serves (the `services` array of its `GET {CDS base}/cds-services`),
 	// as that system wrote it: compacted, never decoded and encoded again, so
@@ -82,8 +97,8 @@ type CapabilityDeclaration struct {
 const maxDeclaredCDSServicesBytes = 64 << 10
 
 // maxDeclarationAnswerBytes bounds the answer DeclareCapabilities reads: it
-// reads legs, a limit, request frames and a listing's digest from it, never a
-// listing.
+// reads legs, a limit, request frames, token claims and a listing's digest
+// from it, never a listing.
 const maxDeclarationAnswerBytes = 64 << 10
 
 // DigestCDSServices is the digest that names a CDS service listing: the
@@ -114,28 +129,51 @@ func validCDSServicesDigest(d string) bool {
 // declare, the registry's limit.
 const maxDeclaredRequestFrames = 8
 
+// maxDeclaredTokenClaims is the most token claims a holder may declare, the
+// registry's limit.
+const maxDeclaredTokenClaims = 8
+
+// TokenClaimCustodian is the token claim naming the custodian of the records
+// a consent-gated operation reads: the facility the network checked the
+// patient's consent for. A holder whose system understands it declares it in
+// CapabilityDeclaration.TokenClaims.
+const TokenClaimCustodian = "custodian"
+
+// SupportedTokenClaims returns the token claims THIS library understands,
+// beyond the ones every release knows: a token carrying one of them verifies
+// under this library's Token. A holder's system declares them
+// (CapabilityDeclaration.TokenClaims), as the library, not the app, owns the
+// token's shape, as SupportedMessageFrames does.
+func SupportedTokenClaims() []string { return []string{TokenClaimCustodian} }
+
 // DeclareCapabilities declares to the registrar at registrarURL what this
 // holder's system takes as a recipient: the legs it answers (a gateway's
 // compiled catalog, a Responder's Legs), when its system has one, the largest
 // single inline attachment it accepts, and, when given, the request frames it
-// accepts (RequestFrames). It replaces Legs and AttachmentMaxBytes as the
-// registrar holds them for the holder, and the declared request frames: it
-// sends RequestFrames only when given, and a declaration without them leaves
-// the holder no declared set, so its registration's set is its own again. A
-// registrar that predates that field ignores it. The registrar keeps
-// a declaration only when it is newer than the one it holds, so a system
-// declares its capabilities each time it starts. Legs must name each leg once
-// by its flat name; an empty, non-nil list declares that the holder takes
-// none. AttachmentMaxBytes, when set, is 1 to 2^53-1. The request is PUT
-// {registrarURL}/register/{id}/capabilities, carrying a holder-self assertion
-// (audience "registrar") bound to the exact body sent. It returns the
-// declaration the registrar stored; a registrar that predates RequestFrames
-// answers without it, so the returned RequestFrames is then nil whatever was
-// sent. When the answer names a CDS service listing by its digest
-// (CDSServicesDigest), it must be the digest of the listing sent, and none
-// may be named when none was sent, or DeclareCapabilities fails: the
-// registrar's answer then does not match what was declared. An answer that
-// names no digest is returned with CDSServicesDigest empty. A nil c uses http.DefaultClient.
+// accepts (RequestFrames), the token claims it understands (TokenClaims) and
+// the CDS service listing it serves (CDSServices). It replaces Legs and
+// AttachmentMaxBytes as the registrar holds them for the holder, and the
+// declared request frames, token claims and listing: it sends each of those
+// only when given, and a declaration without request frames leaves the holder
+// no declared set, so its registration's set is its own again, as one without
+// token claims leaves it none declared. A registrar that predates one of those
+// fields ignores it. The registrar keeps a declaration only when it is newer
+// than the one it holds, so a system declares its capabilities each time it
+// starts. Legs must name each leg once by its flat name; an empty, non-nil list
+// declares that the holder takes none. AttachmentMaxBytes, when set, is 1 to
+// 2^53-1. The request is PUT {registrarURL}/register/{id}/capabilities,
+// carrying a holder-self assertion (audience "registrar") bound to the exact
+// body sent. It returns the declaration the registrar stored; a registrar that
+// predates RequestFrames answers without it, so the returned RequestFrames is
+// then nil whatever was sent, and one that predates TokenClaims answers without
+// them, so the returned TokenClaims is then nil. Each of RequestFrames and
+// TokenClaims is refused before anything is sent when it names more than 8
+// tokens, a token that does not match ^[a-z0-9]{1,16}$, or one token twice.
+// When the answer names a CDS service listing by its digest
+// (CDSServicesDigest), it must be the digest of the listing sent, and none may
+// be named when none was sent, or DeclareCapabilities fails: the registrar's
+// answer then does not match what was declared. An answer that names no digest
+// is returned with CDSServicesDigest empty. A nil c uses http.DefaultClient.
 // The assertion is issued at the identity's Clock, and the declaration follows
 // no redirect, whatever c does: a 3xx is not the registrar's answer.
 func (id Identity) DeclareCapabilities(ctx context.Context, c *http.Client, registrarURL string, d CapabilityDeclaration) (CapabilityDeclaration, error) {
@@ -161,6 +199,9 @@ func (id Identity) DeclareCapabilities(ctx context.Context, c *http.Client, regi
 	if err := checkDeclaredRequestFrames(d.RequestFrames); err != nil {
 		return CapabilityDeclaration{}, err
 	}
+	if err := checkDeclaredTokenClaims(d.TokenClaims); err != nil {
+		return CapabilityDeclaration{}, err
+	}
 	listing, err := compactDeclaredCDSServices(d.CDSServices)
 	if err != nil {
 		return CapabilityDeclaration{}, err
@@ -170,7 +211,7 @@ func (id Identity) DeclareCapabilities(ctx context.Context, c *http.Client, regi
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(CapabilityDeclaration{Legs: sorted, AttachmentMaxBytes: d.AttachmentMaxBytes, RequestFrames: slices.Clone(d.RequestFrames), CDSServices: listing}); err != nil {
+	if err := enc.Encode(CapabilityDeclaration{Legs: sorted, AttachmentMaxBytes: d.AttachmentMaxBytes, RequestFrames: slices.Clone(d.RequestFrames), TokenClaims: slices.Clone(d.TokenClaims), CDSServices: listing}); err != nil {
 		return CapabilityDeclaration{}, err
 	}
 	body := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
@@ -337,15 +378,29 @@ func noDuplicateMembers(doc []byte) error {
 // token that does not match ^[a-z0-9]{1,16}$), or one naming a token twice.
 // nil passes: it declares nothing.
 func checkDeclaredRequestFrames(frames []string) error {
-	if len(frames) > maxDeclaredRequestFrames {
-		return fmt.Errorf("shnsdk: DeclareCapabilities: %d request frames, more than %d", len(frames), maxDeclaredRequestFrames)
+	return checkDeclaredTokens("request frame", "request frames", maxDeclaredRequestFrames, frames)
+}
+
+// checkDeclaredTokenClaims refuses a declared token-claim set the registry
+// would not hold (more than maxDeclaredTokenClaims tokens, or a token that
+// does not match ^[a-z0-9]{1,16}$), or one naming a token twice. nil passes:
+// it declares nothing.
+func checkDeclaredTokenClaims(claims []string) error {
+	return checkDeclaredTokens("token claim", "token claims", maxDeclaredTokenClaims, claims)
+}
+
+// checkDeclaredTokens is the token rule a declared set of either kind keeps:
+// at most max tokens, each matching ^[a-z0-9]{1,16}$, each named once.
+func checkDeclaredTokens(kind, kinds string, max int, tokens []string) error {
+	if len(tokens) > max {
+		return fmt.Errorf("shnsdk: DeclareCapabilities: %d %s, more than %d", len(tokens), kinds, max)
 	}
-	for i, f := range frames {
+	for i, f := range tokens {
 		if len(f) < 1 || len(f) > 16 || strings.IndexFunc(f, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) >= 0 {
-			return fmt.Errorf("shnsdk: DeclareCapabilities: request frame %q does not match ^[a-z0-9]{1,16}$", f)
+			return fmt.Errorf("shnsdk: DeclareCapabilities: %s %q does not match ^[a-z0-9]{1,16}$", kind, f)
 		}
-		if slices.Contains(frames[:i], f) {
-			return fmt.Errorf("shnsdk: DeclareCapabilities: request frame %q is named twice", f)
+		if slices.Contains(tokens[:i], f) {
+			return fmt.Errorf("shnsdk: DeclareCapabilities: %s %q is named twice", kind, f)
 		}
 	}
 	return nil

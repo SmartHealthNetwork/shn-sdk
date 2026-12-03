@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -59,6 +60,15 @@ type Holder struct {
 	// a sender then applies only its own ceiling. It is the holder's statement,
 	// served as declared: a sender applies the smaller of it and its ceiling.
 	AttachmentMaxBytes *int64 `json:"attachmentMaxBytes,omitempty"`
+	// TokenClaims are the claims of the network's per-leg token the holder's
+	// own system declared it understands (CapabilityDeclaration.TokenClaims):
+	// the network adds such a claim to a token only for holders that declare
+	// it. nil (the key absent) means it declared none, as does a row from a
+	// registrar that predates the field; an empty list (present, []) declares
+	// that it understands none. Neither declares a claim: read one with
+	// DeclaresTokenClaim. The two are distinct on the wire, so the field is
+	// omitted only when nil.
+	TokenClaims []string `json:"tokenClaims,omitzero"`
 	// CDSServicesDigest is the row's cdsServicesDigest: the digest
 	// (DigestCDSServices) naming the CDS Hooks service listing the holder's
 	// own system declared (CapabilityDeclaration.CDSServices). A reader fetches
@@ -134,6 +144,18 @@ func FetchCDSServices(ctx context.Context, c *http.Client, registrarURL, holderI
 		return nil, fmt.Errorf("%w: it is not a listing in its compact form", ErrCDSServicesIntegrity)
 	}
 	return listing, nil
+}
+
+// DeclaresTokenClaim reports whether the holder's own system declared that it
+// understands the token claim (TokenClaims). A row that declares no claims,
+// absent or empty, declares none: unknown is never read as understood.
+func (h Holder) DeclaresTokenClaim(claim string) bool {
+	return declaresTokenClaim(h.TokenClaims, claim)
+}
+
+// declaresTokenClaim reports whether a declared token-claim set names claim.
+func declaresTokenClaim(claims []string, claim string) bool {
+	return claim != "" && slices.Contains(claims, claim)
 }
 
 // EncKey decodes the holder's X25519 public key.

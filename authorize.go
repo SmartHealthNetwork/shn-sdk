@@ -39,7 +39,17 @@ type Token struct {
 	// a leg's own token, and omitempty, so every other token keeps its signed
 	// bytes.
 	Involvement string `json:"involvement,omitempty"`
-	Signature   []byte `json:"signature"`
+	// Custodian names the holder whose records a consent-gated operation
+	// discloses (a federated query): the custodian the patient's consent was
+	// selected by, which the leg's recipient must be. The network does not mint
+	// it yet; this release verifies and carries such a token. A
+	// participant on a release without the field drops it whenever it decodes
+	// and re-encodes a token, to verify one or to carry its own in an
+	// envelope, and the signature then fails; so the network mints it only
+	// once participants run a release that knows it. Empty on every other
+	// token, and omitempty, so every other token keeps its signed bytes.
+	Custodian string `json:"custodian,omitempty"`
+	Signature []byte `json:"signature"`
 }
 
 // AuthorizeRequest is the JSON body for POST {authzURL}/authorize, matching the

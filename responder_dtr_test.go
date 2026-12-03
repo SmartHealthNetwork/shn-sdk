@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -111,6 +112,23 @@ func TestSDKResponderDTR_AcceptsFramedOperation(t *testing.T) {
 			t.Fatalf("adjudicator received %q", adj.got)
 		}
 	})
+
+	// DTR 2.1.0 names the input "in" in its Parameters profile and
+	// "questionnaire-response-in" in its OperationDefinition: each is read,
+	// whatever the round's line.
+	for i, name := range []string{"in", "questionnaire-response-in"} {
+		t.Run("next-question parameters named "+name, func(t *testing.T) {
+			in := []byte(`{"resourceType":"Parameters","parameter":[{"name":"` + name + `","resource":` + nqQR + `}]}`)
+			before := len(adj.got)
+			answer := ask(t, "dtr-op-name-"+strconv.Itoa(i), frameDTROp(t, FrameOperationNextQuestion, in))
+			if !bytes.Equal(answer, adj.answer) {
+				t.Fatalf("answer = %s", answer)
+			}
+			if len(adj.got) != before+1 || string(adj.got[before]) != nqQR {
+				t.Fatalf("adjudicator received %q, want the QuestionnaireResponse exactly", adj.got)
+			}
+		})
+	}
 }
 
 // TestSDKResponderDTR_AcceptsLegacyEnvelope: the older envelope keeps working
@@ -225,6 +243,8 @@ func TestSDKResponderDTR_FramedOperationRefusals(t *testing.T) {
 		{"next-question not a QuestionnaireResponse", true, frameDTROp(t, FrameOperationNextQuestion, []byte(`{"resourceType":"Questionnaire"}`)), 400, "parse next-question input failed"},
 		{"next-question parameters without response", true, frameDTROp(t, FrameOperationNextQuestion, []byte(`{"resourceType":"Parameters","parameter":[{"name":"other","valueString":"x"}]}`)), 400, "parse next-question input failed"},
 		{"next-question two responses", true, frameDTROp(t, FrameOperationNextQuestion, []byte(`{"resourceType":"Parameters","parameter":[{"name":"questionnaire-response","resource":`+nqQR+`},{"name":"questionnaire-response","resource":`+nqQR+`}]}`)), 400, "parse next-question input failed"},
+		{"next-question one response under two names", true, frameDTROp(t, FrameOperationNextQuestion, []byte(`{"resourceType":"Parameters","parameter":[{"name":"in","resource":`+nqQR+`},{"name":"questionnaire-response","resource":`+nqQR+`}]}`)), 400, "parse next-question input failed"},
+		{"next-question only an answer's name", true, frameDTROp(t, FrameOperationNextQuestion, []byte(`{"resourceType":"Parameters","parameter":[{"name":"return","resource":`+nqQR+`}]}`)), 400, "parse next-question input failed"},
 		{"next-question adjudicator error", true, frameDTROp(t, FrameOperationNextQuestion, []byte(nqQR)), 422, "next-question failed"},
 	}
 	for i, row := range rows {

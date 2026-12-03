@@ -344,3 +344,43 @@ func TestVerifyInvolvedRejects(t *testing.T) {
 		})
 	}
 }
+
+// A token without a custodian keeps its exact signing bytes, so every token
+// minted before the field existed still verifies; one with it signs it after
+// the involvement, before the signature.
+func TestTokenSigningPayloadCustodianAppendedAndOmittedWhenEmpty(t *testing.T) {
+	tok := Token{Operation: "op", Scope: "s", Subject: "pci:a", Frame: "f", CorrelationID: "c", Holder: "h", PayloadHash: "p",
+		Expiry: time.Date(2026, 9, 25, 0, 0, 0, 0, time.UTC)}
+	want := `{"operation":"op","scope":"s","subject":"pci:a","frame":"f","correlationId":"c","holder":"h","payloadHash":"p","expiry":"2026-09-25T00:00:00Z","signature":null}`
+	if got := string(tokenSigningPayload(tok)); got != want {
+		t.Fatalf("signing bytes drifted:\n got %s\nwant %s", got, want)
+	}
+	tok.Custodian = "metro-spine"
+	tok.Involvement = "request-named"
+	if got := string(tokenSigningPayload(tok)); !strings.Contains(got, `"involvement":"request-named","custodian":"metro-spine","signature":null`) {
+		t.Fatalf("custodian not signed after the involvement: %s", got)
+	}
+}
+
+// A leg's own token may carry a custodian: VerifyBound accepts it, and the
+// custodian is covered by the signature, so re-pointing or dropping it fails.
+func TestVerifyBoundAcceptsACustodianAndBindsItBySignature(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_700_000_000, 0).UTC()
+	tok := baseToken(now)
+	tok.Custodian = "metro-spine"
+	signed := signTestToken(tok, priv)
+	if err := VerifyBound(signed, pub, now, "payer-coverage", "eligibility-response", "corr-1", "payer-1", "pci:abc123", testHash); err != nil {
+		t.Fatalf("VerifyBound refused a token carrying a custodian: %v", err)
+	}
+	for name, custodian := range map[string]string{"re-pointed": "harbor-clinic", "dropped": ""} {
+		tampered := signed
+		tampered.Custodian = custodian
+		if err := VerifyBound(tampered, pub, now, "payer-coverage", "eligibility-response", "corr-1", "payer-1", "pci:abc123", testHash); err == nil {
+			t.Errorf("%s custodian: VerifyBound accepted a token whose signed custodian changed", name)
+		}
+	}
+}
