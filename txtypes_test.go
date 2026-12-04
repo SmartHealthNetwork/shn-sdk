@@ -8,8 +8,8 @@ import (
 
 func TestTransactionTypeNames(t *testing.T) {
 	all := PrefixedTransactionTypes()
-	if len(all) != 17 {
-		t.Fatalf("%d legs, want 17", len(all))
+	if len(all) != 20 {
+		t.Fatalf("%d legs, want 20", len(all))
 	}
 	for flat, prefixed := range all {
 		ws, name, ok := strings.Cut(prefixed, ".")
@@ -91,11 +91,19 @@ func TestTransactionTypes_SubscriptionLegs(t *testing.T) {
 	}
 }
 
-// A PAS topic Subscription's three legs are in the table ahead of their
-// taxonomy rows, each a pa leg marked with the shn-gateway release that will
-// carry its row, 1.16.0, with a FHIR answer envelope, by either name.
-func TestTransactionTypes_PASSubscriptionLegs(t *testing.T) {
-	for _, flat := range []string{"pas-subscription-subscribe", "pas-subscription-notify", "pas-subscription-signal"} {
+// The table's later legs, each a pa leg marked with the shn-gateway release
+// that carries its taxonomy row, with a FHIR answer envelope, by either name:
+// a PAS topic Subscription's three legs, from 1.16.0, and a DTR client's
+// ValueSet $expand and $log-questionnaire-errors legs, ahead of their rows,
+// marked with the release that will carry them, 1.19.0.
+func TestTransactionTypes_PASSubscriptionAndDTROperationLegs(t *testing.T) {
+	for flat, want := range map[string]string{
+		"pas-subscription-subscribe":  "1.16.0",
+		"pas-subscription-notify":     "1.16.0",
+		"pas-subscription-signal":     "1.16.0",
+		"dtr-valueset-expand":         "1.19.0",
+		"dtr-questionnaire-error-log": "1.19.0",
+	} {
 		prefixed := "pa." + flat
 		if p, ok := PrefixedTransactionType(flat); !ok || p != prefixed {
 			t.Errorf("%s: prefixed %q %v, want %q", flat, p, ok, prefixed)
@@ -104,12 +112,41 @@ func TestTransactionTypes_PASSubscriptionLegs(t *testing.T) {
 			t.Errorf("%s: flat %q %v, want %q", prefixed, f, ok, flat)
 		}
 		for _, name := range []string{flat, prefixed} {
-			if since, ok := TransactionTypeSince(name); !ok || since != "1.16.0" {
-				t.Errorf("%s: since %q %v, want 1.16.0", name, since, ok)
+			if since, ok := TransactionTypeSince(name); !ok || since != want {
+				t.Errorf("%s: since %q %v, want %s", name, since, ok, want)
 			}
 			if env, ok := TransactionTypeAnswerEnvelope(name); !ok || env != AnswerEnvelopeFHIR {
 				t.Errorf("%s: answer envelope %q %v, want %q", name, env, ok, AnswerEnvelopeFHIR)
 			}
+		}
+	}
+}
+
+// A CRD client's appointment-book, encounter-start and encounter-discharge
+// calls share one leg, crd-visit, in the table ahead of its taxonomy row: a
+// pa leg marked with the shn-gateway release that will carry its row, 1.20.0,
+// with the CDS Hooks legs' JSON answer envelope and the network's answer
+// limit, by either name.
+func TestTransactionTypes_CRDVisitLeg(t *testing.T) {
+	const flat, prefixed = "crd-visit", "pa.crd-visit"
+	if p, ok := PrefixedTransactionType(flat); !ok || p != prefixed {
+		t.Errorf("%s: prefixed %q %v, want %q", flat, p, ok, prefixed)
+	}
+	if f, ok := FlatTransactionType(prefixed); !ok || f != flat {
+		t.Errorf("%s: flat %q %v, want %q", prefixed, f, ok, flat)
+	}
+	for _, name := range []string{flat, prefixed} {
+		if since, ok := TransactionTypeSince(name); !ok || since != "1.20.0" {
+			t.Errorf("%s: since %q %v, want 1.20.0", name, since, ok)
+		}
+		if env, ok := TransactionTypeAnswerEnvelope(name); !ok || env != AnswerEnvelopeJSON {
+			t.Errorf("%s: answer envelope %q %v, want %q", name, env, ok, AnswerEnvelopeJSON)
+		}
+		if got := MaxResponseBytesFor(name); got != MaxResponseBytes {
+			t.Errorf("%s: answer limit %d, want %d", name, got, MaxResponseBytes)
+		}
+		if got := MaxRequestBytesFor(name); got != MaxRequestBytes {
+			t.Errorf("%s: request limit %d, want %d", name, got, MaxRequestBytes)
 		}
 	}
 }

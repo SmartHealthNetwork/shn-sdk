@@ -102,6 +102,13 @@ type paFakeSubstrate struct {
 	// names in place of the request token's.
 	answerSubject    string
 	answerSubjectSet bool
+
+	// capturedAnswerMax records, per request leg (its flat name), the answer
+	// limit the requester stated in AnswerMaxBytesHeader ("" when absent).
+	capturedAnswerMax map[string]string
+	// oversizeLeg, if set, makes the leg of that flat name answer 2xx with one
+	// byte more than the requester's answer limit for it, before any sealing.
+	oversizeLeg string
 }
 
 // responseOpFor mirrors hubsvc.responseOp: the op the response-leg token is pinned
@@ -249,6 +256,15 @@ func (f *paFakeSubstrate) routeHandler() http.HandlerFunc {
 		txType := stated
 		if flat, ok := FlatTransactionType(stated); ok {
 			txType = flat
+		}
+		if f.capturedAnswerMax == nil {
+			f.capturedAnswerMax = map[string]string{}
+		}
+		f.capturedAnswerMax[txType] = r.Header.Get(AnswerMaxBytesHeader)
+		if f.oversizeLeg != "" && txType == f.oversizeLeg {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(bytes.Repeat([]byte("a"), MaxResponseBytesFor(txType)+1))
+			return
 		}
 		var inTok Token
 		_ = json.Unmarshal([]byte(env.Metadata.AuthzToken), &inTok)

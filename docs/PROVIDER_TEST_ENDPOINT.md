@@ -167,9 +167,9 @@ What the endpoint does with your request:
   your systems. The endpoint may first use them to read your Coverage (and the payor
   Organizations routing needs: from shn-gateway v1.9.0 at most five, before it at most one)
   to choose the payer (next bullets and §8.1); it never calls back into your
-  systems otherwise. The Coverage it read that way, with its payor Organization, is carried to
-  the payer as `prefetch.coverage`, since the payer cannot read it once `fhirServer` is
-  removed.
+  systems otherwise. The Coverages it chose the payer by, with the payor Organizations it
+  resolved, are carried to the payer as `prefetch.coverage`, since the payer cannot read them once
+  `fhirServer` is removed.
 - It **adds nothing of its own**. A prefetch key you leave out is left out of what the payer
   receives; the one exception is the coverage it read through your `fhirServer` (§8.1),
   carried exactly as your server returned it.
@@ -1153,9 +1153,10 @@ Nothing here is silently dropped, translated or invented. Every refusal is expli
   (its `token_type` must be `Bearer`, in any letter case). It routes on the Coverages that are `active` when any
   is, and otherwise on the others when they name one payer. When a Coverage names its payor only as
   `Organization/<id>` on your server and the answer does not resolve it, the endpoint reads
-  `GET {fhirServer}/Organization/<id>` once more with the same token: at most two reads, within
-  4 seconds in all. The endpoint adds what it routed by as `prefetch.coverage`: a `searchset` it writes, with each Coverage it chose and the payor
-  Organization it chose the payer by (returned by your search, or read), exactly as your server
+  `GET {fhirServer}/Organization/<id>` once more with the same token, each such Organization
+  up to five (from shn-gateway v1.9.0; one before): at most six reads, within 4 seconds in
+  all. The endpoint adds what it routed by as `prefetch.coverage`: a `searchset` it writes, with each Coverage it chose and the payor
+  Organizations it chose the payer by (returned by your search, or read), exactly as your server
   returned them (so any reference they hold, an absolute one on your server included, is
   carried as written), under `urn:uuid:` entry addresses, and none of your server's links, entry
   addresses or messages (a payor Organization your Coverage names by an absolute reference

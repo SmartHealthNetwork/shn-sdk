@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -57,7 +56,9 @@ func NewClient() *http.Client {
 // Content-Type: application/json. If out is non-nil and the response is 2xx, the body
 // is unmarshalled into out. Non-2xx → *StatusError, a 3xx included: it follows no
 // redirect, whatever client it is given, so a header it sends (an assertion among
-// them) goes only to url. Use this (not PostJSON) whenever
+// them) goes only to url. An answer over MaxResponseBytes, whatever its status, fails
+// as too large (an error that unwraps to *http.MaxBytesError), never read cut short.
+// Use this (not PostJSON) whenever
 // the request body is bound to a signature: the bytes hashed by the caller MUST equal
 // the bytes sent, and PostJSON re-marshals internally.
 func PostRaw(ctx context.Context, client *http.Client, url string, raw []byte, out any, headers map[string]string) error {
@@ -74,7 +75,7 @@ func PostRaw(ctx context.Context, client *http.Client, url string, raw []byte, o
 		return fmt.Errorf("shnsdk: do request: %w", err)
 	}
 	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes))
+	respBody, err := readAnswer(resp.Body, MaxResponseBytes, "an answer may be")
 	if err != nil {
 		return fmt.Errorf("shnsdk: read response body: %w", err)
 	}

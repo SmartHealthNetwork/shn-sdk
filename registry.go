@@ -30,8 +30,9 @@ type RegistryEntry struct {
 	// (Holder.AttachmentMaxBytes); nil ⇒ none declared, apply only the sender's ceiling.
 	AttachmentMaxBytes *int64
 	// TokenClaims are the token claims the peer's own system declared it
-	// understands (Holder.TokenClaims); nil ⇒ none declared, empty ⇒ declares
-	// none. Read one with DeclaresTokenClaim.
+	// understands (Holder.TokenClaims); nil ⇒ none in force (none declared,
+	// cleared or lapsed), empty ⇒ declares none. Read one with
+	// DeclaresTokenClaim.
 	TokenClaims []string
 }
 

@@ -9,8 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/SmartHealthNetwork/shn-sdk/internal/signedsend"
@@ -162,6 +162,10 @@ func (id Identity) RunEligibility(ctx context.Context, c *http.Client, ep Endpoi
 		return false, "", fmt.Errorf("shnsdk: build /route request: %w", err)
 	}
 	hubReq.Header.Set("Content-Type", "application/json")
+	// The largest answer envelope this requester reads, stated so that it is
+	// never sent a larger one.
+	answerLimit := MaxResponseBytesFor(wireName)
+	hubReq.Header.Set(AnswerMaxBytesHeader, strconv.Itoa(answerLimit))
 
 	// Sent without following a redirect: a 3xx is not the Hub's answer.
 	hubResp, err := signedsend.Do(c, hubReq, map[string]string{signedsend.HolderAssertion: hubAssertion})
@@ -170,7 +174,7 @@ func (id Identity) RunEligibility(ctx context.Context, c *http.Client, ep Endpoi
 	}
 	defer hubResp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(hubResp.Body, MaxResponseBytes))
+	respBody, err := readAnswer(hubResp.Body, int64(answerLimit), "the "+wireName+" leg carries")
 	if err != nil {
 		return false, "", fmt.Errorf("shnsdk: read /route response: %w", err)
 	}

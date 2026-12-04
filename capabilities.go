@@ -67,8 +67,13 @@ type CapabilityDeclaration struct {
 	// clears, at its first start, the claims a later release declared. An
 	// empty list is sent as [] and declares that the system understands
 	// none. A registrar that predates the field ignores it, and the holder
-	// then has none declared. Each token matches ^[a-z0-9]{1,16}$, at most 8,
-	// each named once.
+	// then has none declared. A declared claim lapses unless the system
+	// renews it: from the network's deploy, the registry serves a holder's
+	// token claims only while the declaration holding them is younger than
+	// 24 hours, and an older one's as none (PARTICIPANT_PROTOCOL §2.4). A
+	// system that declares claims declares its capabilities again well within
+	// every 24 hours to keep them, as a Smart Gateway does every 6 hours.
+	// Each token matches ^[a-z0-9]{1,16}$, at most 8, each named once.
 	TokenClaims []string `json:"tokenClaims,omitzero"`
 	// CDSServices is the CDS Hooks service listing the holder's own system
 	// serves (the `services` array of its `GET {CDS base}/cds-services`),
@@ -159,7 +164,9 @@ func SupportedTokenClaims() []string { return []string{TokenClaimCustodian} }
 // token claims leaves it none declared. A registrar that predates one of those
 // fields ignores it. The registrar keeps a declaration only when it is newer
 // than the one it holds, so a system declares its capabilities each time it
-// starts. Legs must name each leg once by its flat name; an empty, non-nil list
+// starts. A system that declares token claims also declares again well
+// within every 24 hours while it runs, or they lapse (TokenClaims). Legs
+// must name each leg once by its flat name; an empty, non-nil list
 // declares that the holder takes none. AttachmentMaxBytes, when set, is 1 to
 // 2^53-1. The request is PUT {registrarURL}/register/{id}/capabilities,
 // carrying a holder-self assertion (audience "registrar") bound to the exact

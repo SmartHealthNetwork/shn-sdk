@@ -162,6 +162,34 @@ func SupportsRequestFrameV1CDS(frames []string) bool {
 	return false
 }
 
+// RequestFrameV1Hdr is the capability token a holder advertises in its
+// registry entry (requestFrames) when its gateway reads the request
+// preferences a requester's system sent, on any leg, and the edit signal on
+// an answer. It declares two roles, and a holder that declares it takes both:
+//
+//   - As a recipient, its gateway reads FrameHeaderPrefer, FrameHeaderAccept
+//     and FrameHeaderFormat on a request frame of any leg, and sends each to
+//     its system as sent. A requester frames Accept and format only to a
+//     holder that declares this token, and Prefer on a leg other than a
+//     subscription's subscribe leg only to such a holder: a receiver that
+//     does not know a header drops it without error, and one before this token
+//     may refuse a Prefer on a leg other than a subscribe leg.
+//   - As a requester, its gateway reads FrameHeaderEdited on an answer frame.
+//     An answering gateway frames that header only to a requester that
+//     declares this token.
+//
+// SupportedRequestFrames does not list it: reading those headers is the
+// holder's gateway's own capability, which this library's codec does not
+// supply by itself, so a holder declares the token in its own declaration.
+const RequestFrameV1Hdr = "v1hdr"
+
+// SupportsRequestFrameV1Hdr reports whether a holder's advertised request
+// frames include v1hdr. Absent means the holder reads neither a request's
+// preferences on a leg other than a subscribe leg nor an answer's edit signal.
+func SupportsRequestFrameV1Hdr(frames []string) bool {
+	return slices.Contains(frames, RequestFrameV1Hdr)
+}
+
 // FrameHeaderCDSService is the request-frame header naming the recipient's
 // own CDS service a CDS Hooks request is for: an id from the listing the
 // recipient's system declared (CapabilityDeclaration.CDSServices). It sits
@@ -306,16 +334,101 @@ const (
 // as a validator.
 const FrameHeaderIfMatch = "If-Match"
 
-// FrameHeaderPrefer is a request-frame header, framed only on a
-// subscription's subscribe leg: the return preference the subscriber's system
-// sent in its Prefer field (RFC 7240), "return=minimal",
-// "return=representation" or "return=OperationOutcome" as FHIR defines them,
-// or any other return value, carried exactly as sent. Only the first return
-// preference is framed, as RFC 7240 reads a preference given more than once;
-// no other preference crosses the network. The network adds none. Like
-// If-Match, it is spelled as the HTTP field it carries, and a frame carries
-// the value, it does not judge it.
+// FrameHeaderPrefer is a request-frame header for the Prefer field (RFC 7240)
+// a requester's system sent, carried exactly as sent. On a subscription's
+// subscribe leg it is the first return preference the subscriber's system
+// sent, "return=minimal", "return=representation" or
+// "return=OperationOutcome" as FHIR defines them, or any other return value,
+// as RFC 7240 reads a preference given more than once. On any other leg it is
+// framed only to a holder that declares RequestFrameV1Hdr, and is the field
+// whole, every preference in it (respond-async among them) as sent. The
+// network adds none. Like If-Match, it is spelled as the HTTP field it
+// carries, and a frame carries the value, it does not judge it.
 const FrameHeaderPrefer = "Prefer"
+
+// FrameHeaderAccept is a request-frame header, framed on any leg, and only to
+// a holder that declares RequestFrameV1Hdr: the Accept field a requester's system sent,
+// carried exactly as sent, so the recipient's system is asked for the media
+// type the requester's system asked for. The network adds none. Like Prefer,
+// it is spelled as the HTTP field it carries.
+const FrameHeaderAccept = "Accept"
+
+// FrameHeaderFormat is a request-frame header, framed on any leg, and only to
+// a holder that declares RequestFrameV1Hdr: the value of the _format parameter a
+// requester's system sent in its request's query (FHIR's format override),
+// carried exactly as sent, so the recipient's gateway can send its system
+// the same _format. A frame has no query, so it is a header of its own. The
+// network adds none.
+const FrameHeaderFormat = "format"
+
+// FrameHeaderEdited is an answer-frame header, framed only to a requester
+// whose holder declares RequestFrameV1Hdr: the registered edits the answering
+// side's gateway made on the answer it relays, each by its id, separated by
+// commas with no space ("E-10,E-24"), in the order its own exchange record
+// lists the answer's edits, the order they were made. A reader takes the
+// order as stated and need not rely on it. The answering gateway names only
+// edits in its own registry; the requester's gateway decides each id against
+// its own, and ParseFrameEdited reads the value by its structure alone. It is
+// absent when no edit was made, and carried exactly.
+const FrameHeaderEdited = "edited"
+
+// ErrFrameEdited is a FrameHeaderEdited value that is not a list of edit ids:
+// empty, an id outside the network's edit-id shape (IsEditID), an empty
+// element, a space, one id given twice, or more than MaxFrameEdits ids. A
+// frame that carries one is malformed framing, a failure of the frame's
+// integrity.
+var ErrFrameEdited = errors.New("shnsdk: edited frame header is not a list of edit ids")
+
+// MaxFrameEdits is the most edit ids a FrameHeaderEdited value names: the
+// most an exchange record's module.edits holds at the Audit Plane.
+const MaxFrameEdits = 16
+
+// ParseFrameEdited reads a FrameHeaderEdited value as the edit ids it names,
+// in its order. It decides by structure: each id is in the network's edit-id
+// shape (IsEditID), the ids are separated by single commas with no space,
+// none is given twice, and there are at most MaxFrameEdits. Whether an id is
+// a registered edit is not this library's to decide: the gateway that reads
+// the value checks each against its own registry.
+func ParseFrameEdited(v string) ([]string, error) {
+	if v == "" {
+		return nil, ErrFrameEdited
+	}
+	ids := strings.Split(v, ",")
+	if len(ids) > MaxFrameEdits {
+		return nil, ErrFrameEdited
+	}
+	for i, id := range ids {
+		if !IsEditID(id) || slices.Contains(ids[:i], id) {
+			return nil, ErrFrameEdited
+		}
+	}
+	return ids, nil
+}
+
+// IsEditID reports whether id is in the network's edit-id shape, the one an
+// exchange record's module.edits holds at the Audit Plane: "E-" then exactly
+// two ASCII digits ("E-24") or one to sixteen ASCII lower-case letters. Each
+// id has one spelling, so "E-024" is not "E-24", and is refused.
+func IsEditID(id string) bool {
+	tail, ok := strings.CutPrefix(id, "E-")
+	if !ok {
+		return false
+	}
+	if len(tail) == 2 && isASCIIDigit(tail[0]) && isASCIIDigit(tail[1]) {
+		return true
+	}
+	if len(tail) < 1 || len(tail) > 16 {
+		return false
+	}
+	for i := 0; i < len(tail); i++ {
+		if tail[i] < 'a' || tail[i] > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIDigit(b byte) bool { return b >= '0' && b <= '9' }
 
 // ErrFramedDTRUnsupported: the payer has not declared RequestFrameV1Op, so a
 // framed DTR operation is not sent to it.
@@ -344,12 +457,13 @@ type HTTPFrameHeader struct {
 // (the frames-absent lane precedent) and is always tolerated.
 const FrameHeaderContractVersion = "contractVersion"
 
-// The headers a producer may frame for a participant's 2xx answer. They describe
+// The headers a producer may frame for a participant's answer, whatever its
+// status: a 2xx, and from shn-gateway v1.18.0 a 4xx or 5xx too. They describe
 // the answer; none is an address into the participant's system. (The one answer
 // header that is such an address is FrameHeaderOperationBase, framed only for a
 // framed DTR operation's answer; see its comment.) A frame carries
 // a value as sent, and never judges it as a validator or a date. The codec reads
-// no status: keeping them to a 2xx answer is the producer's rule. A decoder keeps
+// no status: which answers carry them is the producer's rule. A decoder keeps
 // a value as it came, so a consumer that writes one on checks it with
 // FrameCarriesHeaderValue first.
 const (
@@ -369,8 +483,8 @@ const (
 // cdsService with a CDS Hooks request naming the recipient's own service, and
 // a topic Subscription's headers (subscriptionEndpoint, subscriptionChannel,
 // statedBase, subscriptionRequest, subscriptionLocation) and If-Match with
-// notifications across the network, and Prefer with a subscribe leg's return
-// preference.
+// notifications across the network, Prefer with a subscribe leg's return
+// preference, and Accept, format and edited with RequestFrameV1Hdr.
 var allowedFrameHeaders = map[string]bool{
 	"Content-Type": true, FrameHeaderContractVersion: true, FrameHeaderOperation: true,
 	FrameHeaderETag: true, FrameHeaderLastModified: true, FrameHeaderRetryAfter: true,
@@ -378,7 +492,7 @@ var allowedFrameHeaders = map[string]bool{
 	FrameHeaderReadPath: true, FrameHeaderTaskLocation: true, FrameHeaderCDSService: true,
 	FrameHeaderSubscriptionEndpoint: true, FrameHeaderSubscriptionChannel: true, FrameHeaderStatedBase: true,
 	FrameHeaderSubscriptionRequest: true, FrameHeaderSubscriptionLocation: true, FrameHeaderIfMatch: true,
-	FrameHeaderPrefer: true,
+	FrameHeaderPrefer: true, FrameHeaderAccept: true, FrameHeaderFormat: true, FrameHeaderEdited: true,
 }
 
 // frameHeaderNames maps each allowlisted header's name, folded to ASCII lower
@@ -416,15 +530,16 @@ func asciiLower(s string) string {
 // headers, whose tags are read byte for byte, the CDex Task's headers, a
 // path a gateway sends on as it reads it, cdsService, a service id the
 // recipient's system declared, a topic Subscription's headers, sealed
-// values, a base, an interaction and a location read byte for byte, and
-// If-Match and Prefer, carried as sent. Content-Type keeps the encoder's older rule.
+// values, a base, an interaction and a location read byte for byte,
+// If-Match, Prefer, Accept and format, carried as sent, and edited, a list of
+// edit ids read byte for byte. Content-Type keeps the encoder's older rule.
 var exactFrameHeaders = map[string]bool{
 	FrameHeaderETag: true, FrameHeaderLastModified: true, FrameHeaderRetryAfter: true,
 	FrameHeaderOperationSubpath: true, FrameHeaderOperationBase: true, FrameHeaderOperationAddressTags: true,
 	FrameHeaderReadPath: true, FrameHeaderTaskLocation: true, FrameHeaderCDSService: true,
 	FrameHeaderSubscriptionEndpoint: true, FrameHeaderSubscriptionChannel: true, FrameHeaderStatedBase: true,
 	FrameHeaderSubscriptionRequest: true, FrameHeaderSubscriptionLocation: true, FrameHeaderIfMatch: true,
-	FrameHeaderPrefer: true,
+	FrameHeaderPrefer: true, FrameHeaderAccept: true, FrameHeaderFormat: true, FrameHeaderEdited: true,
 }
 
 // ErrFrameHeaderTooLarge is a header segment over the limit DecodeHTTPFrame

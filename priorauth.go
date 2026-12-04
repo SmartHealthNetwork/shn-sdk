@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -745,6 +744,10 @@ func (id Identity) runLegFramed(ctx context.Context, c *http.Client, ep Endpoint
 		return nil, fmt.Errorf("build /route request: %w", err)
 	}
 	hubReq.Header.Set("Content-Type", "application/json")
+	// The largest answer envelope this requester reads on the leg, stated so
+	// that it is never sent a larger one.
+	answerLimit := MaxResponseBytesFor(txType)
+	hubReq.Header.Set(AnswerMaxBytesHeader, strconv.Itoa(answerLimit))
 
 	// Sent without following a redirect: a 3xx is not the Hub's answer.
 	hubResp, err := signedsend.Do(c, hubReq, map[string]string{signedsend.HolderAssertion: hubAssertion})
@@ -753,7 +756,7 @@ func (id Identity) runLegFramed(ctx context.Context, c *http.Client, ep Endpoint
 	}
 	defer hubResp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(hubResp.Body, MaxResponseBytes))
+	respBody, err := readAnswer(hubResp.Body, int64(answerLimit), "the "+txType+" leg carries")
 	if err != nil {
 		return nil, fmt.Errorf("read /route response: %w", err)
 	}
@@ -809,7 +812,23 @@ func (id Identity) runLegFramed(ctx context.Context, c *http.Client, ep Endpoint
 	// expectedToken = contractToken: the SAME line this leg's request was built
 	// (and, when capable, framed) at is what a 2xx framed answer must be stamped
 	// with, or leave unstamped (tolerated) — verified by unframeAnswer.
-	return unframeAnswer(plaintext, contractToken)
+	// The envelope's limit admits a little more than the leg's body limit, so
+	// the body is held to its own, an application answer's included: a payer
+	// whose system or SDK answers without checking it is refused here, not read.
+	bodyLimit := MaxResponseBodyBytesFor(txType)
+	tooLarge := &answerTooLargeError{limit: int64(bodyLimit), what: "the " + txType + " leg carries in an answer body"}
+	answer, err := unframeAnswer(plaintext, contractToken)
+	if err != nil {
+		var app *AppAnswerError
+		if errors.As(err, &app) && len(app.Body) > bodyLimit {
+			return nil, tooLarge
+		}
+		return nil, err
+	}
+	if len(answer) > bodyLimit {
+		return nil, tooLarge
+	}
+	return answer, nil
 }
 
 // SupplementalReport is the NEW clinical evidence a ClaimUpdate amendment attaches,

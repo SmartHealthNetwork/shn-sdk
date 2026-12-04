@@ -63,9 +63,12 @@ type Holder struct {
 	// TokenClaims are the claims of the network's per-leg token the holder's
 	// own system declared it understands (CapabilityDeclaration.TokenClaims):
 	// the network adds such a claim to a token only for holders that declare
-	// it. nil (the key absent) means it declared none, as does a row from a
-	// registrar that predates the field; an empty list (present, []) declares
-	// that it understands none. Neither declares a claim: read one with
+	// it. nil (the key absent) means no claim is in force: the holder
+	// declared none, the registrar predates the field, a Trust operator or a
+	// refused older declaration stating other claims cleared them, or, from
+	// the network's deploy, the declaration holding them is 24 hours old or
+	// more and they lapsed (PARTICIPANT_PROTOCOL §2.4). An empty list
+	// (present, []) declares that it understands none. Neither declares a claim: read one with
 	// DeclaresTokenClaim. The two are distinct on the wire, so the field is
 	// omitted only when nil.
 	TokenClaims []string `json:"tokenClaims,omitzero"`

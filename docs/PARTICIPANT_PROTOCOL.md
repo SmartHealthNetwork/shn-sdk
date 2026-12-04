@@ -123,7 +123,7 @@ table below).
 | `igVersions` | Pinned IG versions the network validates against (server-side gate). |
 | `contractVersions` | Legacy — no longer populated in the network descriptor: participant declarations are participant truth, carried per-participant in the registrar feed (§2.3) and the participant directory (below). Field retained for wire compatibility. |
 | `igVersionsByLine` | Per-line IG pin sets: each contract line (`"2.0"`, `"2.1"`, `"2.2"`) maps to the IG versions that line validates against — same keys and composition as `igVersions`, which remains the 2.0-line snapshot. Additive field. |
-| `bridgedContractVersions` | Contract lines the network's gateways can build or bridge (version-matched routing and translation, §8.6) — the network's contract capability surface. It is the SDK's native set: from shn-sdk v0.63.0 it names no `pa.pdex@2.1`, which from shn-gateway v0.62.0 no gateway declares or builds (shn-sdk v0.62.0's native set, and the descriptor, still named it). Additive field. |
+| `bridgedContractVersions` | Contract lines the network's gateways can build (version-matched routing, §8.6) — the network's contract capability surface. It is the SDK's native set: from shn-sdk v0.63.0 it names no `pa.pdex@2.1`, which from shn-gateway v0.62.0 no gateway declares or builds (shn-sdk v0.62.0's native set, and the descriptor, still named it). Additive field. |
 | `publishedVersions` | Optional: the SDK, Smart Gateway and kit versions this deployment was built against (`{"sdk", "gateway", "kit"}`; `gateway` may be absent). Omitted when the deployment does not publish them. Additive field. |
 | `fhirValidateURL` | Optional: the FHIR `$validate` endpoint a Smart Gateway uses for per-message validation (§8). Omitted when the network exposes none. Additive field. |
 | `scenarioPersonas` | Optional: the synthetic persona each of the network's own test scenarios (the `/scenario` routes a Smart Gateway serves for testing) sends, per scenario, lane and persona set: its `memberId`, its `order` (the order and the claim facts the persona states, §7a.3) and, for a scenario that amends, its `amendment.certificationType` and, from shn-sdk v1.2.0, any `amendment.reportType` (the X12 PWK01 report type it states for the answer it attaches). A test driver sends exactly what the persona states and refuses a scenario the descriptor states no persona for; it never fills a value in. Read it with `shnsdk.Discovery.ScenarioPersona`. Omitted by a descriptor that publishes no scenarios. Additive field, from shn-sdk v0.62.0 and shn-gateway v0.62.0. |
@@ -411,12 +411,12 @@ Body (JSON, all keys base64-standard-encoded):
 | `baseURL` | Where the Hub delivers inbound envelopes. Must be a publicly resolvable https URL — no userinfo, no ASCII control characters (< 0x20) — and must not redirect at /substrate/inbound (the Hub refuses redirects). Originator-only clients are never dialed but the URL must still validate. |
 | `messageFrames` | **Optional** JSON array of message-frame versions this holder can decode (today: `["v1"]` — see §6.3). **Self-declared** — the codec-capable SDK/gateway build stamps it automatically; you do not hand-set it. At most 8 tokens, each matching `^[a-z0-9]{1,16}$`. Omitted ⇒ legacy (no framing). It is **outside** the PoP signing payload (below), so advertising it never changes your `pop`. |
 | `contractVersions` | **Optional** JSON array of self-declared exchange-contract version tokens, one per contract line this build can exchange, shape `<contract>@<line>` (e.g. `"pa.pas@2.0"`). Grammar: `^[a-z0-9]+(\.[a-z0-9]+)*@[0-9]+(\.[0-9]+)*$`; at most 16 tokens; each 3–48 bytes. The registrar admission-validates shape only — the grammar is deliberately **open**, so declaring a line the network does not yet speak registers fine; tokens are **self-asserted capability, not admission-verified identity** (contrast the operator-vouched `payerIds`). A current SDK or Smart Gateway build declares `pa.crd@2.0`, `pa.dtr@2.0`, `pa.pas@2.0` by default (shn-sdk v0.62.0 and gateways before v0.62.0 also declared `pa.pdex@2.1`; from shn-gateway v0.62.0 a gateway whose declared set names it refuses to boot, and from shn-sdk v0.63.0 the SDK refuses a set naming it); the lines the network's gateways can build or bridge are the discovery descriptor's `bridgedContractVersions` (§1a). It is **outside** the PoP signing payload, so advertising it never changes your `pop`, and this field is purely **additive** — it did not require a `wireProtocolVersion` bump. An originating Smart Gateway reads the recipient's declaration to choose each leg's contract line (version-matched routing, §8.6). |
-| `requestFrames` | **Optional** JSON array of the sealed request-frame versions this holder accepts (today `"v1"`, `"v1op"`, from shn-sdk v1.8.0 `"v1opsub"`, and from shn-sdk v1.11.0 `"cdexloc"` and `"v1cds"` — see §6.3). **Self-declared**, with the same limits as `messageFrames` (at most 8 tokens, each `^[a-z0-9]{1,16}$`). A current SDK/gateway build stamps `"v1"` and `"v1op"` by default, like `messageFrames`. This SDK never stamps `"v1opsub"`: only a holder whose own system honors `operationSubpath` declares it (§6.3). From shn-gateway v1.8.0 a payer's Smart Gateway declares `"v1opsub"`, with the request frames it serves, in the capability declaration it makes at each start (§2.4); a provider's declares none of its own, until, from shn-gateway v1.12.0, a provider's Smart Gateway that takes the payer's attachment request (its participant sets `PROVIDER_CDEX_TASK_URL`) declares `"cdexloc"` there, with the request frames it serves, which replaces the set its registration carried. This SDK does not stamp `"cdexloc"` or `"v1cds"` either: only a provider's holder that frames `taskLocation` declares `"cdexloc"`, and only a holder whose own system calls the CDS service `cdsService` names declares `"v1cds"` (§6.3). Omitted ⇒ requests to you are sent bare. Outside the PoP signing payload. |
+| `requestFrames` | **Optional** JSON array of the sealed request-frame versions this holder accepts (today `"v1"`, `"v1op"`, from shn-sdk v1.8.0 `"v1opsub"`, from shn-sdk v1.11.0 `"cdexloc"` and `"v1cds"`, and from shn-sdk v1.20.0 `"v1hdr"` — see §6.3). **Self-declared**, with the same limits as `messageFrames` (at most 8 tokens, each `^[a-z0-9]{1,16}$`). A current SDK/gateway build stamps `"v1"` and `"v1op"` by default, like `messageFrames`. This SDK never stamps `"v1opsub"`: only a holder whose own system honors `operationSubpath` declares it (§6.3). From shn-gateway v1.8.0 a payer's Smart Gateway declares `"v1opsub"`, with the request frames it serves, in the capability declaration it makes at each start (§2.4); a provider's declares none of its own, until, from shn-gateway v1.12.0, a provider's Smart Gateway that takes the payer's attachment request (its participant sets `PROVIDER_CDEX_TASK_URL`) declares `"cdexloc"` there, with the request frames it serves, which replaces the set its registration carried. This SDK does not stamp `"cdexloc"`, `"v1cds"` or `"v1hdr"` either: only a provider's holder that frames `taskLocation` declares `"cdexloc"`, only a holder whose own system calls the CDS service `cdsService` names declares `"v1cds"`, and only a holder whose gateway reads a request's preferences on every leg and an answer's edit signal declares `"v1hdr"` (§6.3). Omitted ⇒ requests to you are sent bare. Outside the PoP signing payload. |
 | `legs` | **Optional** JSON array of the request legs this holder takes as recipient, each named by its flat transaction type (`"cdex-attachment-submit"`, never a `pa.`-prefixed name). **Self-declared** by the system answering at `baseURL`: from shn-gateway v1.1.0, a Smart Gateway declares its own as it starts (`PUT /register/{id}/capabilities`, §2.4), and a registration the SDK builds leaves it absent. **Absent and empty differ.** Absent (or `null`) declares no list, the registration of a build older than this field; `[]` declares that the holder takes none. The Hub refuses a leg the network marks with the release that brings it (today `cdex-attachment-submit`, since 1.1.0, `cdex-attachment-request`, since 1.5.0, `cdex-task-status`, since 1.12.0, `cdex-task-subscribe` and `cdex-task-signal`, each since 1.13.0, and `pas-subscription-subscribe`, `pas-subscription-signal` and `pas-subscription-notify`, each since 1.16.0) to a recipient whose list lacks it, and to one that declares no list (§6.1). Every other leg is routed whatever the holder declares. On a rotation, absent `legs` keeps the legs held (§2.4). Each element must be a leg of the network, named once, whose row (§4.3) names the holder's `role` for its recipient: a payer declares no leg a provider answers, and the reverse. Outside the PoP signing payload. |
 | `payerIds` | **Optional, `role=payer` only.** JSON array of `{ "system", "value" }` payer identifiers this holder is routed to for (§1a personas carry the matching `payerId`). **Operator-attested, never self-asserted**: on this admin-gated path the Trust operator attests them in the body; on the self-serve path (§2.3a) they must have been vouched at access-request approval before `/pop` forwards them here. Outside the PoP signing payload. Globally unique — a `(system, value)` already bound to another holder is refused (409 below). At admission the registrar checks only the role and this uniqueness; the entry-shape rules (count, both parts present, no whitespace or `\|`, no repeats) are applied by `PUT /register/{id}/payer-ids` and by the self-serve access request (§2.3a). Preserved across key rotation (§2.4); republished verbatim on `/holders` and projected into the participant directory (§1a). Identities acquired **after** admission are attested through `PUT /register/{id}/payer-ids` (§2.4) — same authority — so a payer never re-onboards to become routable on a new one. |
 | `providerIds` | **Not accepted at registration.** A provider's organization NPIs are operator-attested through `PUT /register/{id}/provider-ids` (§2.4), each on the operator's recorded check; a registration carrying the field is refused (400 below). Served on `GET /holders` for `role=provider` only, and preserved across key rotation (§2.4). |
-| `tokenClaims` | **Not accepted at registration** (from the network's deploy). The claims of the network's per-leg token the holder's system understands are declared by that system, at each start (`PUT /register/{id}/capabilities`, §2.4); a registration carrying the field as a list, even `[]`, is refused (400 below). Served on `GET /holders` as declared, and kept across key rotation (§2.4). |
-| `admission` | **Optional; the Accounts service's only** (from the network's deploy). How the holder was admitted, from a closed set: `"self-onboarded"`, a developer's own registration through the Accounts service, or `"provisioned"`, a hosted tenant's, by SHN Cloud. Under the Trust operator's own key the registrar records `operator` whatever the body says. Absent or `null` under the Accounts service's key records none, and a holder with none recorded is unknown, never read as either. Recorded with the registration and shown on the operator's admin read; never served on `GET /holders`. Outside the PoP signing payload. |
+| `tokenClaims` | **Not accepted at registration** (from the network's deploy). The claims of the network's per-leg token the holder's system understands are declared by that system, at each start and, from shn-gateway v1.18.0, again while it runs (`PUT /register/{id}/capabilities`, §2.4); a registration carrying the field as a list, even `[]`, is refused (400 below). Served on `GET /holders` as declared while the declaration is younger than 24 hours, and kept across key rotation (§2.4). |
+| `admission` | **Optional; the Accounts service's only** (from the network's deploy). How the holder was admitted, from a closed set: `"self-onboarded"`, a developer's own registration through the Accounts service, or `"provisioned"`, a gateway SHN runs for its own testing, registered by SHN's own machine user (hosted gateways are not offered to participants). Under the Trust operator's own key the registrar records `operator` whatever the body says. Absent or `null` under the Accounts service's key records none, and a holder with none recorded is unknown, never read as either. Recorded with the registration and shown on the operator's admin read; never served on `GET /holders`. Outside the PoP signing payload. |
 | `pop` | Base64 Ed25519 **proof-of-possession** signature over the canonical registration payload, made with the private key for the `signPub` being registered (see below) |
 
 **Proof-of-possession (`pop`).** In addition to the Trust admin gate, the
@@ -489,12 +489,14 @@ deploy, its `cdsServicesDigest` when its system declared a CDS
 service listing (§2.4: the row names the listing by its digest and never carries it; the
 listing is served at `GET /holders/{id}/cds-services`, below), from the network's
 deploy, its `tokenClaims` as its system declared them (§2.4: absent when it declared
-none, `[]` when it declared that it understands none), for payers,
+none, or when that declaration is 24 hours old or more, `[]` when it declared that it
+understands none), for payers,
 the operator-attested `payerIds`, and, for providers, the operator-attested
 `providerIds` (§2.4). A founding holder's row is its manifest record, with the
 `requestFrames` its own system declared when it declared a set, and, from the network's
 deploy, the `cdsServicesDigest` of the listing it declared when it
-declared one and the `tokenClaims` it declared (`PUT /register/{id}/capabilities`, §2.4).
+declared one and the `tokenClaims` it declared, served as a registered holder's are
+(`PUT /register/{id}/capabilities`, §2.4).
 
 **`GET /holders/{id}/cds-services`** — public, no credential, from the network's
 deploy. Returns the CDS service listing holder `{id}`'s own system declared
@@ -595,8 +597,8 @@ Accounts service is an additive convenience layer over it.
 **How the registration says you were admitted.** The Accounts service records, on your
 client, which app client minted the sign-in that created it, and the registration it
 sends names that as its `admission` (§2.3): `self-onboarded` for a developer's own
-sign-in through the CLI app client (the `shn` CLI's), `provisioned` for SHN Cloud's machine user registering a
-hosted tenant. It comes from the client as created, never from anything the
+sign-in through the CLI app client (the `shn` CLI's), `provisioned` for SHN's own machine user registering a
+gateway SHN runs for its own testing (hosted gateways are not offered to participants). It comes from the client as created, never from anything the
 proof-of-possession step sends. A client created before the network recorded this, or
 whose sign-in matched both app clients, registers with no admission: the holder's
 admission stays unknown (from the network's deploy).
@@ -822,11 +824,11 @@ as `PUT /clients/{id}/provider-ids` does, made against the set's generation, and
 a client whose publish it cannot complete for its next pass. It does not republish the
 set of a rolled-back compromised-key revoke, nor of a mark that does not name its
 removal: the Accounts service keeps those NPIs withheld from a key believed compromised
-until someone acts. Nor does it republish a test participant's. A hosted provider's
-NPIs are also republished by the hosting service from the tenant's record: the record's
+until someone acts. Nor does it republish a test participant's. A provider gateway SHN runs for its own
+testing has its NPIs also republished by SHN's provisioning service from its record: the record's
 NPIs the organization still holds a grant for, except, as the Accounts service, after
 a compromised-key revoke or a removal the mark does not name: it publishes nothing for
-the tenant then, and tells staff once, until a publish clears the mark.
+that gateway then, and tells staff once, until a publish clears the mark.
 A mark from before the registrar kept the set is the developer's to clear: read
 `GET /clients/{id}/provider-ids` (§2.3a), and send `PUT /clients/{id}/provider-ids` to
 the Accounts service again with the NPIs the organization holds a grant for. Until a
@@ -1029,9 +1031,9 @@ one-time-use (§3.4). A holder's own assertion is refused `401`: a holder
 declares its capabilities, never the identities the network routes to it.
 Participants reach this through their own front door instead — the accounts service's
 `PUT /clients/{id}/payer-ids` (§2.3a), which checks the identities against the ones an
-operator vouched for that org and then makes this call server-side. Hosted tenants get
-it from the control plane: change the tenant's `payerIds` and its reconcile loop
-publishes the difference.
+operator vouched for that org and then makes this call server-side. A gateway SHN runs
+for its own testing gets it from SHN's provisioning service, which publishes the
+difference when its `payerIds` change.
 
 ```
 PUT /register/external-payer/payer-ids
@@ -1256,7 +1258,8 @@ The transition is audited as `test-participant-marked` or `test-participant-unma
 
 What a holder can take is a property of the system answering at its base URL, which
 can be newer or older than the build that registered it. That system declares it
-itself, each time it starts — from shn-gateway v1.1.0, a Smart Gateway from its
+itself, each time it starts (from shn-gateway v1.18.0, and again every 6 hours while it
+runs) — from shn-gateway v1.1.0, a Smart Gateway from its
 catalog and its own settings; from shn-sdk v1.1.0, an SDK `Responder` from the
 handlers it has (`Identity.DeclareCapabilities`):
 
@@ -1282,13 +1285,36 @@ handlers it has (`Identity.DeclareCapabilities`):
   declaration to add a claim to a token only where the holders it concerns declare it; it
   adds none today. A release that understands the `custodian` claim declares `"custodian"`:
   the SDK's `SupportedTokenClaims` lists the claims it understands (`TokenClaimCustodian`).
+  From shn-gateway v1.18.0 a Smart Gateway declares the claims its SDK understands, so
+  `"custodian"`, and declares its capabilities again every 6 hours while it runs, each wait
+  moved by up to a tenth either way: a gateway re-declares while it runs.
+  **A declared claim lapses unless the running system renews it** (from the network's
+  deploy). `GET /holders` serves a holder's declared claims only while the declaration that
+  holds them is younger than 24 hours, by the registrar's own clock against the
+  declaration's issue time (the assertion's `issuedAt`), and serves an older declaration's claims
+  as none, the key absent; the network reads the feed, so it reads them as none too from its
+  next read of it, within seconds. While it cannot reach the registrar it keeps the feed it
+  last read, lapsed claims included, until a read succeeds. A
+  renewal is the same declaration at a newer issue time, taken as any declaration is, and it
+  restarts the 24 hours: a running gateway's renewals keep its claims, and one missed renewal
+  does not lapse them. A system that declares claims itself, through `DeclareCapabilities`,
+  declares again well within every 24 hours to keep them. A system rolled back to a release that never declares stops renewing,
+  so its claims lapse within 24 hours, without a Trust operator's clear. The registrar keeps
+  the claims and their issue time; the operator view (`GET /admin/holders/{id}`) shows the
+  claims as declared, with `tokenClaimsDeclaredAt`, `tokenClaimsAgeSeconds` and
+  `tokenClaimsLapsed` (true once the age is 24 hours or more). A declaration refused `409` as
+  not newer than the one held can clear them (the `409` row below). While a holder's
+  instances run different releases at once, as during a rolling deploy, the last declaration
+  taken stands, so a token can reach an instance whose release cannot verify a claim
+  another instance declared; this lasts only for the roll, since each instance declares at
+  its start.
   Absent declares none, and the holder then has none declared: a system rolled back to a
   release that does not send `tokenClaims` clears, at its first start, the claims a later
   release declared. `[]` declares that the system understands none; neither declares a
   claim. A registrar that predates the field ignores it, so the holder has none declared,
   and the claims `DeclareCapabilities` returns are then nil whatever was sent. From the
   network's deploy, the registrar holds the set as declared and serves it in the holder's
-  row (`tokenClaims`, §2.3); there is no registration's set beside it. A holder reads its
+  row (`tokenClaims`, §2.3) until it lapses (above); there is no registration's set beside it. A holder reads its
   own declared claims there, on `GET /holders`: its own read of its registration
   (`GET /register/{id}`) does not return them. A Trust operator can clear them (below).
 - `cdsServices` — **optional**, from shn-sdk v1.11.0
@@ -1323,7 +1349,8 @@ when the holder's system declared one, `[]` included, else the registration's. `
 declaration with `requestFrames` sets the declared set; one without them leaves the
 holder with no declared set, so the registration's set is its own again, as for a
 holder that never declared. A registration or rotation writes only the registration's
-set, so it never undoes a declaration. A gateway declares at each start, and a release
+set, so it never undoes a declaration. A gateway declares at each start (from shn-gateway
+v1.18.0, and again every 6 hours while it runs), and a release
 that does not send `requestFrames` declares none of its own, so a system rolled back to
 such a release gives back, at its first start, any set a later release declared. The
 operator view (`GET /admin/holders/{id}`) shows both sets, as `registeredRequestFrames`
@@ -1375,8 +1402,11 @@ X-Holder-Assertion: base64(json(assertion))   // holder-self, audience="registra
 
 **A declaration only moves forward.** The registrar keeps the `issuedAt` of the
 assertion that carried the declaration it holds, and accepts a declaration only when
-its assertion was issued strictly later. One delivered late, or sent again under a
-fresh assertion, is refused `409` and cannot undo a newer one. Until the holder's
+its assertion was issued strictly later. One delivered late, or under an assertion issued
+no later than the one held, is refused `409` and cannot undo a newer one; the same
+assertion sent again is refused `403` as a used `jti` (§3.4); the same declaration under a
+later assertion is accepted and moves the issue time held, which is what a gateway's
+renewal sends from shn-gateway v1.18.0. Until the holder's
 system first declares, any declaration is newer; a rotation keeps the issue time of
 the declaration accepted before it.
 
@@ -1424,12 +1454,31 @@ Rejection cases (checks are ordered):
 | A `tokenClaims` token is named twice | 400 (`"tokenClaims: \"<token>\" is named twice"`) |
 | The body names `cdsServices` more than once, in any letter case, so it names no one listing (from the network's deploy), refused on message integrity | 400 (`"cdsServices: the declaration names it more than once, so it names no one listing"`) |
 | `cdsServices` breaks its rules (§2.4 `cdsServices`; from the network's deploy), refused on message integrity; `<i>` counts entries from 0 | 400, in this order: not valid UTF-8 (`"cdsServices: not valid UTF-8, so it cannot be read unambiguously"`); `null` (`"cdsServices: null is not a listing; omit it to declare none, or send [] to declare a listing with no services"`); over 64 KiB compacted (`"cdsServices: <n> bytes compacted, more than 65536"`); not an array (`"cdsServices: not a JSON array"`); one object names a member twice, at any depth, two spellings of one name (a `\u` escape and its character) included (`"cdsServices: an object names the member \"<name>\" twice, so it cannot be read unambiguously"`); an entry that is neither an object nor `null`, anywhere in the array (`"cdsServices: an entry is not an object"`). Then entry by entry, from entry 0, the first entry that breaks a rule is refused, its rules checked in this order: a `null` entry (`"cdsServices: entry <i> is not an object"`); no `id` or no `hook` that is a non-empty string, the member named exactly (`"ID"` is not `"id"`) (`"cdsServices: entry <i> names no id (a non-empty string)"`, then `"cdsServices: entry <i> names no hook (a non-empty string)"`); an id an earlier entry names (`"cdsServices: entry <i> names an id an earlier entry names"`). (A value that is not JSON is refused as a body that is not valid JSON, above.) |
-| The assertion was issued at or before the one that carried the declaration held | 409 (`"a newer or the same capabilities declaration is already stored"`) |
+| The assertion was issued at or before the one that carried the declaration held (from the network's deploy, it can clear the held token claims, below) | 409 (`"a newer or the same capabilities declaration is already stored"`) |
 | Registrar store write unavailable | 503 (`"store error"`), from the network's deploy (502 before) |
 | Lifecycle audit append failed (the declaration is undone, fail-closed) | 502 (`"lifecycle audit failed"`) |
 | Success | 200 (OK) |
 
 The declaration is audited as `redeclared` (§2.5).
+
+**A refused older declaration clears token claims it does not state** (from the network's
+deploy). A declaration refused `409` because its assertion was issued at or before the one
+that carried the declaration held clears the held token claims when its own `tokenClaims`
+are not them, compared as sets, absent and `[]` alike declaring none. It is signed by the
+holder's own key, so the holder's running system is not the one that declared the held
+claims, and claims that are unknown are not declared. The clear is recorded as
+`token-claims-cleared`, with `scope` `older-declaration-with-other-claims` (§2.5), and kept
+only once the record is appended, under the holder's lock; the refusal is answered `409`
+either way, and the declaration's other parts stay as held. One that states the held claims,
+as a lagging instance renewing does, keeps them; a holder with none held has none to clear;
+and a declaration refused before this, for a replayed or invalid assertion or a body that
+breaks a rule above, clears nothing. The registrar remembers the assertions it has taken only
+for a while (in memory, about an hour), so an older declaration replayed within its
+assertion's lifetime once the registrar no longer remembers it, as after a restart, is refused
+`409`, not `403`, and clears the held claims when it states others; the
+clear is recorded the same way, and it only stops the network naming the holder as a
+custodian until the holder's next declaration. The next declaration taken states the claims
+again. A founding holder's declared claims are cleared the same way.
 
 **A Trust operator's clear of the declared request frames.** `DELETE
 /admin/holders/{id}/declared-request-frames`, with the Trust operator's admin
@@ -1459,7 +1508,10 @@ The clear is audited as `request-frames-cleared`, naming the credential's label 
 credential, removes the token claims a holder's own system declared, so it has none
 declared. It is the remedy for stale claims the holder's system cannot replace itself: its
 declarations are refused `409` because its clock is behind the issue time of the one held,
-or it was rolled back to a release that does not declare its capabilities at all. It
+or it was rolled back to a release that does not declare its capabilities at all. From the
+network's deploy, the network closes both without it (a refused older declaration that
+states other claims clears them, and claims not renewed lapse within 24 hours, above), and
+the clear stays for a Trust operator who would not wait. It
 answers, locks and records as the clear of the declared request frames above does: a holder
 with no declared claims is answered `204` too, the clear is recorded either way, and it is
 kept only once the record is appended. A declaration after it declares the claims again.
@@ -1562,7 +1614,7 @@ Every lifecycle transition — `registered`, `revoked`, `deregistered`, `rotated
 `provider-ids-withheld` (a rolled-back removal restored a provider without its identifiers, §2.4),
 `test-participant-marked` and `test-participant-unmarked` (a `PUT /register/{id}/test-participant`, §2.4),
 `request-frames-cleared` (a Trust operator's `DELETE /admin/holders/{id}/declared-request-frames`, §2.4),
-`token-claims-cleared` (from the network's deploy, a Trust operator's `DELETE /admin/holders/{id}/declared-token-claims`, §2.4),
+`token-claims-cleared` (from the network's deploy, a Trust operator's `DELETE /admin/holders/{id}/declared-token-claims`, or the registrar's own clear when it refuses an older declaration that states other claims, with `scope` `older-declaration-with-other-claims`, §2.4),
 `renewed` (a holder's own `PUT /register/{id}/lease`, §2.4) — is signed
 by the registrar with its own signing key (public key = the manifest `registrarPub`,
 which the Audit Plane trusts as a signer; distinct from `auditSignPub`, the key the
@@ -2204,9 +2256,15 @@ network setting that stays off until participants run a release that knows it,
 and this changelog will say so one release ahead. Even then it mints it only
 for a pair that can verify it: on a consent-gated operation's token, and on each
 of its involved-patient tokens, when both the requesting holder and the
-custodian declare the `custodian` token claim (§2.4 `tokenClaims`). Every other
+custodian declare the `custodian` token claim (§2.4 `tokenClaims`), each in a
+declaration younger than 24 hours, as the network last read `GET /holders` (§2.4). Every other
 token carries none and is minted as before. A federated query whose token names
-a custodian goes only to that custodian (§6.1).
+a custodian goes only to that custodian (§6.1). From shn-gateway v1.18.0, a
+facility's Smart Gateway holds it to the same rule: it refuses `403` a federated
+query whose token names another custodian, an OperationOutcome naming `authz
+token's custodian is not the recipient`, on per-leg authority at every conformance
+level, before it reads a record or asks the consent service. A token naming the
+facility, or naming no custodian, is answered as before.
 
 `Holder` is stamped by the Authorization Framework from the verified assertion —
 never a client-supplied field. The Hub asserts `token.Holder == envelope.Sender`
@@ -2687,9 +2745,10 @@ The Hub enforces:
   (400 `stale or future timestamp`), timed on the network's own clocks. A
   gateway requests the token after sealing the payload and just before
   sending it, so a token is seconds old when it arrives.
-- If the Hub cannot reach its replay record it refuses the leg (503 `replay
-  guard unavailable`, marked `X-SHN-Delivered: no`): nothing is audited or
-  forwarded, and a resend sealed afresh is safe once the Hub answers again.
+- If the Hub cannot reach its replay record it fails closed (503 `replay
+  guard unavailable`, marked `X-SHN-Delivered: no`): the Hub's own fault, not a
+  judgment that the leg is a replay. Nothing is audited or forwarded, and a
+  resend sealed afresh is safe once the Hub answers again.
 
 ### 5.2 Payload encryption
 
@@ -2781,6 +2840,22 @@ The Hub reads a recipient's gzip
 answer the same way: the 8 MiB answer limit applies to the decoded answer, and a `2xx`
 answer whose coded stream runs past that limit plus 1/1024 of it plus 1 KiB is refused as
 over the limit, at once. A refusal past it keeps its status, with no body read.
+From the network's deploy, a `2xx` answer's limit is the one the request states to the recipient
+(§6.1, `X-SHN-Answer-Max-Bytes`): 8 MiB unless the requester stated more on a leg whose answers
+may be larger, up to that leg's limit. An answer over it is refused
+`502 {"error":"response body too large"}`, marked `X-SHN-Delivered: yes` (§6.1); one not coded
+that states a length over it is refused before any of it is read. An answer over 8 MiB is held in
+the same bounded number of large envelopes as a request over 8 MiB, taken as a request's is. With no room for it, it is refused
+`502 {"error":"large envelope budget exhausted"}` with `Retry-After`, marked
+`X-SHN-Delivered: yes`, since the recipient answered, and the leg is closed `failed`. It is never
+a `503`, which the Hub answers only when nothing was delivered. While it holds its place, the
+answer must be read by its requester within 30 seconds, or the Hub stops writing it.
+From the network's deploy, a recipient's gateway that refuses its system's answer and attests it
+(a raw `502` marked `X-SHN-Delivered: yes`) may state a wait in `Retry-After`, a whole number of
+seconds from 1 to 60, for a refusal that passes, such as having no room to hold the answer now. The
+Hub relays that wait beside its own reason and the attested rule, still delivered yes: the wait
+never says a resend is safe. Any other value is not relayed, and nothing of a participant's own
+answer, framed and sealed in a `2xx`, is.
 
 The Hub holds each envelope to its own leg's limit, read from the envelope's metadata alone: 8 MiB,
 and 22 MiB for `cdex-attachment-submit`. It holds a bounded number of envelopes over 8 MiB at once.
@@ -2863,8 +2938,27 @@ The Hub:
 8. Returns the verified response envelope, less its `involved` and `involvedSummary` and re-encoded the
    same way, as the HTTP response body (200 OK).
 
-If the Hub cannot reach its replay record at step 1 or 3, it refuses the leg (503)
-rather than route it unguarded.
+If the Hub cannot reach its replay record at step 1 or 3, it fails closed (503, its own
+fault, not a replay refusal) rather than route the leg unguarded.
+
+**The largest answer a requester reads.** A requester may state the largest answer envelope it
+reads in `X-SHN-Answer-Max-Bytes`: a number of bytes, in decimal digits and nothing else. A
+requester cannot ask for less than the network's 8 MiB (§5). A value under 8 MiB, no value, or one
+that is not decimal digits reads as 8 MiB. A value above the leg's own answer limit, however many
+digits it has, reads as that limit. The SDK's `EffectiveAnswerLimit` is this rule, and its `MaxResponseBytesFor` names each
+leg's answer limit (`MaxResponseBodyBytesFor`, the limit on the answer's body). From the network's
+deploy, the Hub holds a recipient's answer to the limit the requester's value reads as, and states
+that limit to the recipient's gateway in the same header on the request it forwards (§5); before,
+it held every answer to 8 MiB and stated none. Whether an answer is larger than 8 MiB is the
+recipient's side's to decide: a recipient's gateway that does not read the header answers to
+8 MiB.
+From shn-sdk v1.20.0, the SDK's requesters (`RunEligibility`, `RunPriorAuth`, `ResumePriorAuth`
+and `Inquire`) state on every leg the limit they read, and fail an answer over it as too large,
+with an error that unwraps to `*http.MaxBytesError` carrying the limit. `PostRaw` and `PostJSON`
+fail an answer over 8 MiB the same way. Before, each read an answer to the limit and cut it there.
+A `2xx` answer over it then failed as an envelope or JSON it could not read, or, from `PostRaw` or
+`PostJSON` with nothing to decode it into, did not fail at all. Any other answer over it failed with
+its status and the cut body.
 
 From the network's deploy, a Hub instance that has not read the registrar's feed once
 since it started refuses every leg before step 1 with `503 {"error":"registry not yet
@@ -2966,6 +3060,38 @@ own audit store unavailable with nothing delivered, and `502` marked `yes` or
 `unknown`, since the recipient may have acted; before, it was `502` whatever the
 header. An error response never releases the envelope — retry with a freshly
 sealed one (§6.1a).
+
+**What the error is, by structure.** From the network's deploy, every error
+body the Hub's `POST /route` answers also states what it is beside the `error`
+text, which is for people and unchanged:
+
+- `outcome`: `refused`, `unreachable` (the recipient was not reached or did
+  not answer, or its gateway stated that it took no action because it does not
+  know the sender yet), `upstream-error` (the recipient's gateway answered its own
+  failure) or `other` (the Hub's own failure, or an answer lost on the way
+  back): the outcome a Smart Gateway's exchange record holds for the leg, not
+  §6.1b's leg outcome, which counts the Hub's own refusals `unreachable`;
+- `refused_by`, on a refusal: `hub`, or `recipient` for the recipient's
+  gateway;
+- `rule`, on a refusal: the network rule it rests on, one of `authentication`,
+  `authority`, `consent`, `routing`, `replay`, `integrity`, `audit`,
+  `fidelity`, `conformance` and `limit` (`fidelity` only as the rule a
+  recipient's gateway attested: the Hub makes no edit). It is left out when
+  the refusal named none, as for a recipient's gateway that refused at its
+  edge: unknown, never guessed.
+
+For example, `409 {"error":"replay detected","outcome":"refused","refused_by":"hub","rule":"replay"}`.
+The requester-side binding route below states its refusals the same way.
+A gateway should read these members, not the text, which is for people.
+Every combination the Hub
+answers, with the outcome a gateway records for it, is pinned in the gateway's
+`engine/testdata/hub-refusals.json`. The Smart Gateway reads the `error` text
+and, on a recipient's attested refusal, the `rule`. What it records agrees with
+the members on every answer but one: a recipient's attested `fidelity` is
+recorded as `other`, because the gateway records a fidelity refusal with the
+stage it was made at, and the attestation does not carry the stage. The
+`503 replay guard unavailable` states `other` with no `rule`: the Hub could not
+reach its replay record, so it judged nothing (§6.1a).
 
 From shn-gateway v0.62.0, one recipient answer is relayed rather than reported as
 a failed forward. A recipient's Smart Gateway that does not know the sender yet (the sender
@@ -3108,9 +3234,10 @@ The record is one the Hub keeps for all its instances, in its own database, so a
 Hub restart, a deploy or a second instance does not forget it, and a flood of
 distinct envelopes does not push one out early: a routed envelope is refused
 again until its request token expires, after which the token itself is refused. If the Hub cannot
-reach the record, it refuses the leg `503 {"error":"replay guard unavailable"}`,
-marked `X-SHN-Delivered: no`, rather than route it unguarded; nothing is audited
-or forwarded. So a resend of the same bytes is refused for as long as it could
+reach the record, it fails closed with
+`503 {"error":"replay guard unavailable","outcome":"other"}`, marked
+`X-SHN-Delivered: no`, rather than route it unguarded: the Hub's own fault, not
+a replay refusal. Nothing is audited or forwarded. So a resend of the same bytes is refused for as long as it could
 otherwise be routed. Never resend an envelope, refused or not: build the leg again
 (below).
 
@@ -3248,6 +3375,42 @@ did before, and `PAYER_DAVINCI_BACKEND_HEADERS` may not set it. A payer whose
 system validates that header its own way sets
 `PAYER_DAVINCI_BACKEND_CORRELATION=off`, and it is not sent.
 
+**The headers a gateway sets on a call to its participant's own system.** A gateway sets a
+closed list of request headers on the calls it makes to its participant's own system, for
+either role: `Authorization` (its client's credential), `Content-Type` and `Accept`;
+`X-Correlation-Id`, the leg's id, as above; `X-SHN-Edited`, naming each registered edit the
+network made to the body (§7a.4); `X-SHN-Requester`, below; on a subscribe leg's interaction,
+the subscriber's `If-Match` and `Prefer`, as sent; on a notification's delivery, the
+subscriber's own sealed `channel.header` fields, as it wrote them; and the payer's own backend
+headers (`PAYER_DAVINCI_BACKEND_HEADERS`). From shn-gateway v1.18.0 a payer's gateway sets
+`X-SHN-Requester` too; the rest of the list is unchanged in that release.
+
+`X-SHN-Requester` is set on a leg that states its requester: the participant the network
+authenticated as the leg's sender, `<participant id>; identifiers="<system>|<value> …"`, with
+the identifiers the network's registry attests for it, space-separated (the `identifiers` part
+is left out when it attests none). A provider's gateway sets it on the CDex legs a payer sends
+(the attachment-request Task, the payer's read of its Task, and its Subscription to the HRex
+Task topic). From shn-gateway v1.18.0 a payer's gateway sets it on each call within a
+provider's PAS request (the submission, its update, the inquiry, and each interaction of a
+Subscription to the PAS topic, the gateway's own read before an update, a delete or a
+`$status` included), and from shn-gateway v1.19.0 on each call within a provider's coverage
+eligibility request, its DTR questionnaire requests (`$questionnaire-package` and each
+`$next-question` round) and its documentation submission (`$submit-attachment`). The gateway
+sets it alone, from the envelope's authenticated sender and the registry, and never carries one
+from a caller. From shn-gateway v1.18.0, when the network cannot state the sender, nothing is
+sent, on these legs and on the CDex legs (on the eligibility, DTR and documentation submission
+legs from shn-gateway v1.19.0): a sender the gateway's registry does not hold when the leg opens
+is answered with the gateway's own `500`, its own failure and never a judgment of the request,
+recorded as that failure and not as a refusal; and one it holds in a role the leg's row does
+not take as its sender's is refused `403` on `authority`, at every conformance level. It is
+information only: the body is unchanged, a system that ignores it receives exactly what it did
+before, and nothing the network decides rests on it. A system trusts it on its own gateway's client alone.
+
+A gateway's reads of its participant's system of record carry `Accept` and `Authorization`,
+and, on a payer's gateway within a provider's PAS request, `X-SHN-Requester` (from shn-gateway
+v1.18.0), as within a provider's eligibility, DTR or documentation submission request (from
+shn-gateway v1.19.0). A read's hop to another origin carries no header the gateway sets but `Accept`.
+
 ### 6.1b Leg outcomes — what an originator sees
 
 Every origination leg your gateway attempts ends in exactly one of five
@@ -3366,7 +3529,7 @@ for an absent token, then `Validate`, which checks the structure above and nothi
 | `403` | a token check above fails | per-leg authority |
 | `409` | the answer has a record already | replay |
 | `413` | the body is over 64 KiB, so it cannot be read whole | message integrity |
-| `503` | the Hub cannot reach its replay store, so it fails closed | replay |
+| `503` | the Hub cannot reach its replay store, so it fails closed: the Hub's own fault, not a refusal, stated `outcome` `other` with no `rule` | |
 | `503` | from the network's deploy: the Hub instance has not read the registrar's feed once since it started (`registry not yet loaded`, with `Retry-After` and `Connection: close`) | routing |
 | `503` | from the network's deploy: the Hub claimed the answer but its audit store could not write the record; the record is not sent again for that answer, since its claim stays spent (the leg is unaffected) | audit |
 
@@ -3662,7 +3825,8 @@ rest          body        raw bytes — no additional encoding
   validator or a date. A value a frame cannot carry exactly is left out and recorded,
   and so are an answer's headers when, with them, it would leave less than 64 KiB under
   the network's limit for its authorization: such a header never costs an answer, and
-  the answer is authorized once. A non-2xx answer, and an answer the gateway built, state none. A registered
+  the answer is authorized once. An answer the gateway built states none; a participant's own
+  non-2xx answer states none before shn-gateway v1.18.0 and, from it, states them as a 2xx does. A registered
   edit of an answer drops its `ETag`, under that edit's own disclosure, since it named
   the participant's bytes. So does a gateway whose transport decoded a gzip answer, for a
   strong `ETag`, since it named the coded bytes. The network's limit on an answer also
@@ -3679,10 +3843,23 @@ rest          body        raw bytes — no additional encoding
   `application/fhir+json` whatever the frame stated, and the others
   `application/fhir+json` unless the frame stated `application/json` or
   `application/fhir+json`. A CDS Hooks answer's type is written as §7a.4 says.
+  A frame never carries an answer's `Location`: it names an address in the
+  answering participant's own system, which the requester's system cannot reach
+  through the network. From shn-gateway v1.19.0 a payer's gateway relaying its
+  system's `2xx` answer to a CDS Hooks request, a DTR operation, a PAS
+  submission, update or inquiry, a coverage eligibility request or a CDex
+  attachment submission removes the `Location` as registered edit E-24
+  (`answer-location-remove`) and names the edit in its own exchange record; the
+  body and its `ETag` are unchanged, and an answer that states no `Location` is
+  relayed exactly. Earlier releases left it out without a record. A CDex Task's
+  `Location` is E-16's, stated as its tail (`taskLocation`, below), and a
+  Subscription's is E-23's. On a notification delivery's answer and a CDex
+  Task read's answer it is still left out without a record.
 - `headers` — an **allowlist**: `Content-Type`, `contractVersion` (version-matched
   routing, §8.6), for framed DTR operations `operation` (request frames only,
   below), from shn-sdk v1.3.0 `ETag`, `Last-Modified` and `Retry-After`, which
-  describe an answer (a producer frames them only for a 2xx answer), and from shn-sdk
+  describe an answer (a producer frames them for a 2xx answer, and from shn-gateway
+  v1.18.0 a gateway frames them for its participant's own non-2xx answer too), and from shn-sdk
   v1.8.0 a framed DTR operation's address headers, `operationSubpath`,
   `operationBase` and `operationAddressTags` (below), and from shn-sdk v1.11.0 a
   payer's CDex Task headers, `readPath` and `taskLocation` (below), and
@@ -3691,13 +3868,14 @@ rest          body        raw bytes — no additional encoding
   Subscription's headers, `subscriptionEndpoint`, `subscriptionChannel`,
   `statedBase`, `subscriptionRequest` and `subscriptionLocation`, and `If-Match` on a
   subscribe leg's update or delete (below), and from shn-sdk v1.17.0 `Prefer`, a subscribe
-  leg's return preference (below). A frame does not
+  leg's return preference (below), and from shn-sdk v1.20.0 `Accept` and `format`, a
+  request's preferences, and `edited`, an answer's edit signal (below). A frame does not
   judge such a value as a validator or a date. Both encoders refuse a header segment
   over 64 KiB, the most `DecodeHTTPFrame` reads, as `ErrFrameHeaderTooLarge`.
   `FrameCarriesHeaderValue` says whether a frame's encoding keeps a value exactly: an
   HTTP field value, in valid UTF-8 since the header segment is JSON.
   `EncodeHTTPFrameHeaders` refuses a value of one of those three, of the address
-  headers, of the CDex Task headers, or (from shn-sdk v1.11.0) of `cdsService`, or (from shn-sdk v1.12.0) of a topic Subscription's headers or `If-Match`, or (from shn-sdk v1.17.0) of `Prefer`, that it would change, as `ErrFrameHeaderValue`. A decoder keeps a value as it came, so a consumer that writes
+  headers, of the CDex Task headers, or (from shn-sdk v1.11.0) of `cdsService`, or (from shn-sdk v1.12.0) of a topic Subscription's headers or `If-Match`, or (from shn-sdk v1.17.0) of `Prefer`, or (from shn-sdk v1.20.0) of `Accept`, `format` or `edited`, that it would change, as `ErrFrameHeaderValue`. A decoder keeps a value as it came, so a consumer that writes
   one on checks it first.
   No other header (hop-by-hop, cookie, or otherwise) is ever carried inside a
   frame. A header name is case-insensitive (RFC 9110 section 5.1): from shn-sdk
@@ -3715,14 +3893,18 @@ rest          body        raw bytes — no additional encoding
   request, `application/fhir+json` for a FHIR one) and, on a framed DTR
   operation, the FHIR JSON media type the participant's own system declared
   (`application/fhir+json` or `application/json`, with its parameters such as
-  `fhirVersion`). A PAS submit, update or inquiry request is framed like any
-  contract-mapped request, as `application/fhir+json`, whether the gateway built it
-  or carried it from a participant's own system through its Da Vinci ingress. A
-  payer gateway sends
+  `fhirVersion`). From shn-gateway v1.19.0 a PAS submit, update or inquiry
+  request carried from a participant's own system through its Da Vinci ingress
+  is framed the same way, with the FHIR JSON media type that system declared,
+  and one that declares neither type is framed `application/fhir+json`; earlier
+  releases framed every PAS request `application/fhir+json`. One the gateway
+  built, a module ingress client's among them, is framed `application/fhir+json`. A payer gateway sends
   its own system each request with that leg's media type as `Content-Type` and
   `Accept` —
   `application/json` for CDS Hooks, `application/fhir+json` for the FHIR
-  operations, or the declared FHIR media type a DTR request frame carried — as
+  operations, or the declared FHIR media type a DTR or PAS request frame
+  carried (every published payer's gateway that accepts request frames, as each
+  does by default, sends it on PAS too) — as
   a direct client would. On a CDS Hooks leg the frame's `Content-Type` is not
   used: earlier releases stamp `application/fhir+json` on every request frame.
 - `contractVersion` — the full `<contract>@<line>` token (e.g. `pa.pas@2.0`) of
@@ -3757,7 +3939,8 @@ header field outside the allowlist is **not** a reject: the reference decoder si
 (SHN gateways only ever emit the allowlisted headers, `Content-Type`, on
 contract-mapped legs `contractVersion` (§8.6), on a framed DTR operation
 `operation`, and from shn-gateway v1.3.0 on a participant's 2xx answer `ETag`,
-`Last-Modified` and `Retry-After`, so this rarely fires in practice). Because an unknown header is
+`Last-Modified` and `Retry-After`, and from shn-gateway v1.18.0 on its non-2xx answer too,
+so this rarely fires in practice). Because an unknown header is
 dropped rather than refused, a receiver built before a header was allowlisted
 never sees it: a new header that changes how the body is read is therefore
 sent only to a receiver that declares the matching capability (see
@@ -3960,8 +4143,9 @@ whose own input is the frame body:
   depends on how the holder was registered:
   - **Reference participants provisioned with the network** declare `"v1"`
     and `"v1op"`; their Smart Gateways accept framed DTR operations.
-  - **Hosted gateways** declare what their pinned Smart Gateway release
-    serves. A hosted gateway runs only a published release, and every release
+  - **Gateways SHN runs for its own testing** (hosted gateways, not offered to
+    participants) declare what their pinned Smart Gateway release
+    serves. Such a gateway runs only a published release, and every release
     it may run serves `"v1"` and `"v1op"`, so each declares both. Changing the
     release re-declares the frames: a withdrawal is published before the older
     release is rolled out, and the rollout waits until the network has
@@ -4170,11 +4354,46 @@ it is spelled as the HTTP field it carries, sits inside the sealed payload, so t
 sees it, and is carried exactly: a value the frame's JSON would change is refused where it is
 made (`ErrFrameHeaderValue`). From shn-gateway v1.17.0 a subscriber's gateway frames it on a
 subscribe leg, and the notifier's gateway carries it to its system as the HTTP `Prefer` of the
-interaction's own forward (below); no Smart Gateway frames it before.
+interaction's own forward (below); no Smart Gateway frames it before. On a leg other than a
+subscribe leg, `Prefer` is framed only to a holder that declares `"v1hdr"` (below).
 
 - **An older decoder** (before shn-sdk v1.17.0) drops it without error and reads the rest of
   the frame as before, so its gateway sends its system no preference, as every gateway did
   before.
+
+**A request's preferences and an answer's edit signal (`Accept`, `format`, `edited`,
+capability `v1hdr`).** From shn-sdk v1.20.0 the frame's allowlist carries three more headers,
+each sitting inside the sealed payload, so the Hub never sees it, and each carried exactly: a
+value the frame's JSON would change is refused where it is made (`ErrFrameHeaderValue`).
+
+- `Accept` (`FrameHeaderAccept`), a request-frame header on any leg: the `Accept` field the requester's
+  system sent, as sent. Like `Prefer`, it is spelled as the HTTP field it carries.
+- `format` (`FrameHeaderFormat`), a request-frame header on any leg: the value of the `_format` parameter
+  the requester's system sent in its request's query, as sent. A frame has no query, so it
+  is a header of its own.
+- `edited` (`FrameHeaderEdited`), an answer-frame header: the registered edits the answering
+  side's gateway made on the answer it relays, each by its id, separated by commas with no
+  space (`E-10,E-24`), in the order its exchange record lists them, the order made; a reader
+  need not rely on the order. The answering gateway names only edits in its own registry.
+  `ParseFrameEdited` reads the value by its structure alone: each id is in the network's
+  edit-id shape (`IsEditID`), the one an exchange record's edits hold at the Audit Plane, `E-`
+  then two ASCII digits or one to sixteen lower-case letters; none is given twice, and there
+  are at most 16 (`MaxFrameEdits`). Anything else is `ErrFrameEdited`, malformed framing. Whether an id is a registered edit is decided by the gateway that reads it, against
+  its own registry, never by this library.
+
+A holder declares the token `"v1hdr"` in its `requestFrames` list (this SDK:
+`RequestFrameV1Hdr`, `SupportsRequestFrameV1Hdr`) when its gateway takes both of its roles: as a
+recipient, it reads `Prefer`, `Accept` and `format` on a request frame of any leg and sends
+each to its system as sent; as a requester, it reads `edited` on an answer frame. A requester
+frames `Accept` and `format` only to a holder that declares the token, and `Prefer` on a leg
+other than a subscription's subscribe leg only to such a holder, where it is the field whole,
+every preference in it as sent. An answering gateway frames `edited` only to a requester that declares it. This SDK does
+not stamp the token: reading those headers is the holder's gateway's own capability. No Smart
+Gateway frames or reads these headers yet.
+
+- **An older decoder** (before shn-sdk v1.20.0) drops all three without error and reads the
+  rest of the frame as before, so its gateway sends its system no `Accept` or `_format` of the
+  requester's, and reads no edit signal, as every gateway did before.
 
 **A payer's Subscription at the provider's gateway (`cdex-task-subscribe`).** From shn-gateway
 v1.13.0 a provider's gateway whose participant sets `PROVIDER_CDEX_SUBSCRIPTION_SCOPE` serves
@@ -4309,7 +4528,7 @@ gateway refuses:
 | from shn-gateway v1.13.0, a `PATCH`: the network re-keys a Subscription's channel only in a whole Subscription | `405` | `fidelity` |
 | from shn-gateway v1.13.0, any other interaction outside `subscriptionRequest`'s closed set, an id or version that is not a FHIR id, a read's or vread's query outside its set, or no `subscriptionRequest` | `400` | `routing` |
 | from shn-gateway v1.13.0, a read, delete, `$status`, search or page that carries a body; an `If-Match` on an interaction other than an update or a delete; from shn-gateway v1.17.0, a `Prefer` that is not exactly one return preference | `400` | `integrity` |
-| from shn-gateway v1.13.0, a create or update outside the closed shape (a topic Subscription on the HRex Task topic, `rest-hook`, `application/fhir+json`, `id-only`, the Backport IG's allowlisted extensions only, no `modifierExtension`), a filter without exactly one `requester:identifier` naming only identifiers the network attests for the payer, each as `system|value` (a bare value, which names no system and so matches that value in every system, is refused), or with a parameter other than `owner:identifier`, `code` or `status` | `403` | `authority` |
+| from shn-gateway v1.13.0, a create or update outside the closed shape (a Subscription whose `criteria` is the HRex Task topic's canonical, `rest-hook`, `application/fhir+json` where it states a payload, `id-only`, the Backport IG's allowlisted extensions only, no `modifierExtension`; from shn-gateway v1.18.0 its `meta.profile` is not read and a `channel.payload` value left out is carried when `_payload` states the content, where before v1.18.0 a `meta.profile` not naming the Backport Subscription profile, or no payload value, was refused; a channel stating no payload and no content, or a `channel.type` carrying the Backport channel-type extension, is refused), a filter without exactly one `requester:identifier` naming only identifiers the network attests for the payer, each as `system|value` (a bare value, which names no system and so matches that value in every system, is refused), or with a parameter other than `owner:identifier`, `code` or `status` | `403` | `authority` |
 | from shn-gateway v1.13.0, a create or update whose Subscription holds a resource; a create or update whose body is FHIR JSON or FHIR XML of another type, or a JSON object or array holding a resource | `403` | `authority` |
 | from shn-gateway v1.13.0, a search or page query outside its set (a `url` framed among them), a create, update or search without the sealed values E-19 or E-21 needs, or with values that are not sealed values; a search or page answer holding another's Subscription | `403` | `authority` |
 | from shn-gateway v1.13.0, a read, vread, update, delete or `$status` of a Subscription that is not the payer's, or a create's or an update's `2xx` carrying another's; from shn-gateway v1.17.0, a read's or vread's `2xx` that does not carry exactly one Subscription, the payer's, and a delete's or `$status`'s `2xx` carrying another's: the network's `404`, `{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Subscription not found"}]}`, the same bytes in every case | `404` | `authority` |
@@ -4369,17 +4588,77 @@ declares the leg from that setting alone. The leg names no patient on either sid
 the HRex Task topic's subscribe leg above holds here, with the roles the other way round: the
 closed interaction set, E-19 on a create or an update and E-21 on a search, the ownership test,
 the answer checks, `statedBase` and `subscriptionLocation`, each a network rule at every
-conformance level. From shn-gateway v1.16.0 two things differ:
+conformance level. From shn-gateway v1.16.0 the filter differs:
 
 - **The filter.** From shn-gateway v1.16.0, a Subscription to the PAS topic names exactly one
-  `org-identifier`, with no modifier and no other parameter, and each value must be an
+  organization filter, with no modifier, and each value must be an
   identifier the network attests for the provider that sends it (an NPI today): a
   `system|value` must equal an attested identifier, and a value with no system, as the PAS
   specification writes its example, must equal the value of one. Any other is refused `403` on
-  authority, before anything reaches the payer's system. A value is never rewritten.
-- **No header of the network's.** From shn-gateway v1.16.0, the forward to the payer's system
-  names the provider in no header: the filter, held to the provider's attested identifiers, says
-  whose Subscription it is.
+  authority, before anything reaches the payer's system. A name or a value is never rewritten.
+  From shn-gateway v1.18.0 the organization filter is named `org-identifier`, as the PAS
+  specification names it, or `orgIdentifier`, as the PAS topic's `canFilterBy` and the IG's
+  example Subscriptions name it: one filter at every PAS line, so a filter naming both names it
+  twice, and is refused. Before v1.18.0 a gateway takes only `org-identifier`, and refuses
+  `orgIdentifier` `403` on authority. Whether the payer's system reads the name the provider
+  chose is the payer's, and its own answer, a refusal of a name its system does not read among
+  them, reaches the provider as sent. Called directly, the 2.2 reference payer answers
+  `orgIdentifier` with its own `422`. `identifier`, the name 2.0.1's narrative gives the filter,
+  is refused: the leg settles no IG line, so nothing in the message tells the gateway it is
+  2.0.1's.
+  From shn-gateway v1.18.0 another parameter beside the organization filter is carried as the
+  provider wrote it, with a modifier, a comparator or a value list, and the payer's system
+  answers it, its own refusal reaching the provider as sent: a Subscription's filters are a
+  conjunction (R5 `Subscription.filterBy`), so another parameter can only narrow what the payer
+  sends.
+  Before v1.18.0 a gateway refuses any other parameter `403` on authority. A parameter the
+  payer's system could read as the organization filter, in place of the one the gateway checks,
+  counts as the organization filter: a name equal to `org-identifier`, `orgIdentifier` or
+  `identifier` once case, hyphens and underscores are set aside, and any of these with a modifier
+  or after a resource type (`Claim.orgIdentifier`). Beside the organization filter such
+  a parameter names it twice, and is refused `403` on authority. Every value of the organization
+  filter's list must be attested, since a list is an OR. The organization filter is listed for
+  no resource type or for `ClaimResponse`, the resource the topic triggers on: listed for
+  another, it would not hold the notifications to the provider's own, and is refused `403` on
+  authority. A filter that holds a percent sign, plus sign, backslash, space or control
+  character anywhere is refused `403` on authority before it is read, so an encoded or padded
+  name is never read as another parameter. That refusal also covers another parameter's value
+  that needs an escape, such as a date with a `+hh:mm` offset, and a filter is refused the same
+  way when a modifier holds more than letters, digits and hyphens, such as a chain after a type
+  modifier (`requestor:Organization.identifier`) or `_has`. A direct pair would exchange both: a
+  known gap.
+
+**The shape, on both topics.** From shn-gateway v1.18.0 the closed shape, on this topic and on
+the HRex Task topic, holds a Subscription to its topic by its `criteria`, the topic's canonical,
+alone: its `meta.profile` is not read. A Subscription whose `meta.profile` names PAS's own
+Subscription profile alone (PAS 2.1.0's `profile-subscription`, which derives from R4's
+Subscription, as its example writes it), any other profile, or none reaches the payer's system
+as sent, the network adding no profile. How the payer's system reads it is its own, and its
+answer reaches the provider as sent: the 2.2 reference payer, whose server reads a Subscription
+as topic-based only when its `meta.profile` names the Backport Subscription profile, answers one
+that names PAS's profile alone with its own `422`. A channel with no `channel.payload` value
+(PAS 2.1.0 makes it optional) whose `_payload` states the content (the Backport payload-content
+extension) is carried too. A channel that states no payload and no content at all stays
+refused `403` on authority: its notifications would carry no body, which the notification leg,
+scoped to the subject a notification names, cannot bind to a subject. A payload stated as
+anything but `application/fhir+json` stays refused `403` on authority, and so does a
+`channel.type` carrying the Backport channel-type extension, which names a channel other than
+`rest-hook`: the notifier's system would deliver on it around the network's notification
+address. An extension outside the Backport
+IG's allowlist stays refused `403` on authority, and the refusal says why: the network cannot
+tell whether an extension it does not know widens what the notifier's system sends, or to whom
+(a server's own extension can deliver a search result in place of the matched resource), and
+the topic's filter is what holds a delivered notification to its subscriber. A
+`modifierExtension` stays refused. Before v1.18.0 a Subscription whose `meta.profile` did not
+name the Backport Subscription profile, or that stated no `channel.payload` value, was refused
+`403` on authority.
+
+**The provider is named.** From shn-gateway v1.18.0, each call to the payer's system names the
+provider the network authenticated in `X-SHN-Requester` (§6.1a), as every call within a
+provider's PAS request does, and as the HRex Task topic's leg names the payer; the payer's
+gateway holds the filter to the provider's attested identifiers whatever the payer's system
+does with the header. From shn-gateway v1.16.0 to v1.17.x, the forward names the provider in no
+header: the filter, so held, says whose Subscription it is.
 
 A payer's system that does not serve `Subscription` answers for itself, from shn-gateway
 v1.16.0: the interaction is carried to it, and its own answer goes back to the provider's
@@ -4404,9 +4683,10 @@ SMART configuration advertises each Subscription scope with no query a client of
 provider's own is registered for, and a provider gateway refuses to start with a client
 registered for a Subscription scope SMART does not spell. A gateway without
 `PROVIDER_PAS_SUBSCRIPTION` serves none of these routes, so a provider that cannot be delivered
-a notification makes no Subscription through the network. The forward names the provider in no
-header (the payer's gateway holds the filter to the provider's attested identifiers). One rule
-differs: a payer's PAS base serves no CapabilityStatement yet (`GET [base]/metadata` is answered
+a notification makes no Subscription through the network. The provider's gateway names the
+provider in no header of its own; from shn-gateway v1.18.0 the payer's gateway names it to the
+payer's system in `X-SHN-Requester` (§6.1a), and it holds the filter to the provider's attested
+identifiers in every release. One rule differs: a payer's PAS base serves no CapabilityStatement yet (`GET [base]/metadata` is answered
 as any path the gateway does not serve), so it declares no `Subscription`; the provider's system
 uses the base without reading one. At the plain base, which names no payer, a Subscription is
 refused as above; on a gateway without `PROVIDER_PAS_SUBSCRIPTION`, whose `/pas/payers` lists
@@ -4584,10 +4864,21 @@ sends one, the payer's gateway holds it, beyond the route's own rules above, to:
   wherever it sits, must name, as its `applicationReceiverCode` (the
   `http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-TransmissionIdentifiers`
   extension's, as a `valueString` and no other `value[x]`), an identifier the network attests
-  for the provider the address names, by the rule the Subscription's `org-identifier` is held
+  for the provider the address names, by the rule the Subscription's organization filter is held
   to: a value with no system equals the value of an attested identifier, and a `system|value`
   equals an attested pair. That code is the provider's own sending-system code turned round, the value its
-  Subscription's filter named.
+  Subscription's filter named. From shn-gateway v1.18.0 a ClaimResponse that names no
+  `applicationReceiverCode` is checked no further: PAS 2.0.1 and 2.1.0 define no such extension,
+  and at 2.2.1 the receiver code is optional. The notification address the payer's gateway minted
+  for the one Subscription holds the notification to its subscriber, and the payer's system chose
+  the decision by that Subscription's own filter, as it would talking to the provider directly.
+  Before v1.18.0 a ClaimResponse naming none was refused `403` on authority, as was a notification
+  carrying no ClaimResponse.
+- **The decision.** This leg names its patient, the one its ClaimResponse names, for the leg's
+  token and its Audit Plane record, so a notification whose content carries no ClaimResponse
+  cannot be carried on it: from shn-gateway v1.18.0 it is refused `422` on authority, the patient
+  unidentifiable (PAS 2.2.1 requires each notification to carry a complete PAS Response Bundle,
+  its ClaimResponse included).
 - **The patient.** From shn-gateway v1.16.0 each ClaimResponse's `patient`, wherever it sits, is
   read by the identity rules a PAS answer is read by: a relative reference resolves against the
   `fullUrl` of its own entry, a `urn:uuid` or `urn:oid` reference to the entry whose `fullUrl` it
@@ -4645,8 +4936,8 @@ sends one, the payer's gateway holds it, beyond the route's own rules above, to:
 
 | Refusal (from shn-gateway v1.16.0) | Status | Recorded |
 |---|---|---|
-| From shn-gateway v1.16.0, a ClaimResponse anywhere in the notification whose `applicationReceiverCode` names an identifier not attested for the provider, names one by a value that is not a string or with a `value[x]` beside its `valueString`, or that names no `applicationReceiverCode`; a notification with no ClaimResponse; or one holding an object whose `resourceType` is not a string with a value, so which resource it is cannot be read | `403` | `authority` |
-| From shn-gateway v1.16.0, a decision whose patient the network cannot identify: a ClaimResponse, anywhere in the notification, naming no patient or one that resolves to no Patient, an entry after the SubscriptionStatus whose resource is neither a Bundle nor a ClaimResponse, or a defect that touches the binding (a ClaimResponse entry the network cannot read, a patient resolving to an identity an entry it cannot read claims, or two entries claim, a Patient it cannot read carrying the patient's id, or any entry it cannot read that the binding would draw on, given the decision as sent: a Patient carrying the member's demographics, by its id or its member identifier, or a Coverage, contained or not, that would make the member's number a party's) | `422` | `authority` |
+| From shn-gateway v1.16.0, a ClaimResponse anywhere in the notification whose `applicationReceiverCode` names an identifier not attested for the provider, or names one by a value that is not a string or with a `value[x]` beside its `valueString` (before v1.18.0, also one that names no `applicationReceiverCode`, and a notification with no ClaimResponse); from v1.18.0 also a ClaimResponse whose extensions, or its TransmissionIdentifiers extension's own, are not an array of objects; or one holding an object whose `resourceType` is not a string with a value, so which resource it is cannot be read. Checked before the patient: a decision that would meet this row and the next is refused here | `403` | `authority` |
+| From shn-gateway v1.16.0, a decision whose patient the network cannot identify: from v1.18.0 a notification whose content carries no ClaimResponse; a ClaimResponse, anywhere in the notification, naming no patient or one that resolves to no Patient, an entry after the SubscriptionStatus whose resource is neither a Bundle nor a ClaimResponse, or a defect that touches the binding (a ClaimResponse entry the network cannot read, a patient resolving to an identity an entry it cannot read claims, or two entries claim, a Patient it cannot read carrying the patient's id, or any entry it cannot read that the binding would draw on, given the decision as sent: a Patient carrying the member's demographics, by its id or its member identifier, or a Coverage, contained or not, that would make the member's number a party's) | `422` | `authority` |
 | From shn-gateway v1.16.0, a decision larger than the gateway reads within its own limit, so its patient cannot be bound within that limit | `422` | `authority` |
 | From shn-gateway v1.16.0, a notification the provider's gateway cannot make E-22 on, since it cannot be read one way only (JSON with a lone surrogate in a string, say), refused `400` on fidelity at both gateways | `400` | `fidelity` |
 | From shn-gateway v1.16.0, a notification that names more than one patient, at the levels that refuse `patient.mixed` (`strict`): ClaimResponses naming more than one patient, any patient on its involved list that binds otherwise than the leg's patient, or a decision naming a subject that is not its ClaimResponse's patient by the subject rule a PAS answer is held to at the line the decision is read at; at `none`, `observe` and `structural` it is carried, each other patient on the involved list; a patient on the involved list that the payer's own system of record cannot answer for is no second patient: the check cannot finish, recorded as an unavailable `patient.mixed` finding (at `observe` and `structural`, the notification carried), and at `strict` the notification is refused with that system's failure as its status and message (`503` when it is unavailable, `502` otherwise), not `patient.mixed`'s `422` | `422` | `conformance` (`patient.mixed`) |
@@ -5367,7 +5658,7 @@ is read or carried (from shn-gateway v0.60.0).
 | Prefetch obtained (opt-in) | the provider's gateway, on a CDS Hooks request from the EHR | An advertised prefetch key the EHR left out is added from the provider's own system of record, when that system names the patient by `context.patientId`: the Patient as read, a search as a `searchset` of the records exactly as returned (`urn:uuid:` entry addresses, no server links), `null` for no match. Nothing is made up. From shn-gateway v0.60.0 the search uses the status filter of the key's advertised template and keeps the payor Organization (`_include=Coverage:payor`) and device performer (`_include=DeviceRequest:performer`) the template does not ask the EHR for. The payer is chosen as without the opt-in (the active Coverages first): a member with no active coverage, or one whose system of record cannot answer the filtered search, is still routed to its payer, and the request carries `"coverage": null` or leaves the key out. |
 | Coverage obtained (opt-in) | the provider's gateway, on a `$questionnaire-package` request from the EHR | One `coverage` parameter is appended from the provider's system of record, only when the request carries none. From shn-gateway v0.60.0 it is read with the coverage template's status filter (`status=active`); when that finds none, or the provider's system of record cannot answer it, nothing is appended and the request is routed by the read that chooses the payer, as without the opt-in. From shn-gateway v0.61.0 the same holds when that system names the patient by another id: nothing is appended and the request is routed as without the opt-in (before, it was refused `422`). |
 | Patient obtained (opt-in) | the provider's gateway, on a `$questionnaire-package` request from the EHR | One `referenced` parameter holding the provider's own Patient record is appended, only when the request carries no Patient for the bound patient and the provider's system of record holds the patient under the id the request names. |
-| Answer names carried across a DTR line | the provider's gateway, on a payer's `$questionnaire-package` answer to the EHR | From shn-gateway v0.62.0, by default (not an opt-in), only when the provider's gateway declares exactly one DTR line: the answer's parameter names that belong to the other DTR line become its own line's (`PackageBundle` at DTR 2.0.1 and 2.1.0, `packagebundle` at 2.2.0; and toward 2.2.0, `operationOutcome` becomes `outcome`). `outcome`, every line's operation name, and `return` are never renamed. Beside the names, its package's QuestionnaireResponse is carried across the lines by the network's registered DTR steps (the Coverage context's place, `qr-context` at 2.0.1 and 2.1.0 and `qr-coverage` at 2.2.0, and the intended-use code system); every other byte is the payer's. The answer must be valid at its own line first; an answer that is not is carried as the payer sent it. The renamed answer must be valid at the provider's line, or the gateway refuses it at every level, saying the payer answered but its answer cannot be carried into the provider's line (DTR 2.2.0's package requires a QuestionnaireResponse that 2.0.1's does not, and allows one outcome): the gateway never fills. A gateway that declares several DTR lines cannot know which names its EHR reads, and carries the answer exactly. From shn-gateway v0.63.0, a gateway at `none` with no validator for its own DTR line carries the answer exactly too, and so does every gateway whose participant has not turned translation on (`TRANSLATE_IG_LINES=true`, §8.6): from v0.63.0 this edit is part of that opt-in. |
+| Answer names carried across a DTR line | the provider's gateway, on a payer's `$questionnaire-package` answer to the EHR | From shn-gateway v0.62.0, by default (not an opt-in), only when the provider's gateway declares exactly one DTR line: the answer's parameter names that belong to the other DTR line become its own line's (`PackageBundle` at DTR 2.0.1 and 2.1.0, `packagebundle` at 2.2.0; and toward 2.2.0, `operationOutcome` becomes `outcome`). `outcome`, every line's operation name, and `return` are never renamed. Beside the names, its package's QuestionnaireResponse is carried across the lines by the network's registered DTR steps (the Coverage context's place, `qr-context` at 2.0.1 and 2.1.0 and `qr-coverage` at 2.2.0, and the intended-use code system); every other byte is the payer's. The answer must be valid at its own line first; an answer that is not is carried as the payer sent it. The renamed answer must be valid at the provider's line, or the gateway refuses it at every level, saying the payer answered but its answer cannot be carried into the provider's line (DTR 2.2.0's package requires a QuestionnaireResponse that 2.0.1's does not, and allows one outcome): the gateway never fills. A gateway that declares several DTR lines cannot know which names its EHR reads, and carries the answer exactly. From shn-gateway v0.63.0, a gateway at `none` with no validator for its own DTR line carries the answer exactly too, and so does every gateway not set to translate (`TRANSLATE_IG_LINES=true`, §8.6): from v0.63.0 only a gateway SHN sets to translate for its own testing makes this edit, so a participant's gateway carries the answer exactly. |
 
 From shn-gateway v1.12.0 a payer's gateway carries the payer identifiers a request names (each
 Coverage's payor, and a PAS Claim's insurer) to its payer's own system exactly as sent, and its
@@ -6028,7 +6319,7 @@ flows) with the shn-sdk it is built on: shn-gateway v0.63.0 is built on shn-sdk 
 at PAS 2.0 its amendment still carries the prior Claim, and a later gateway release built on
 shn-sdk v0.63.0 sends the update alone. An amendment a gateway builds at PAS 2.1 or 2.2 for
 a 2.0.1 payer still carries the prior Claim: one carried at the gateway's own line because the
-two share none, or translated down because its participant opted into line translation (§8.6). The Da Vinci reference payers at PAS 2.0.1 (routes `00001` and `00300`) look a prior
+two share none (§8.6). The Da Vinci reference payers at PAS 2.0.1 (routes `00001` and `00300`) look a prior
 named this way up in their own records, and still accept an update that carries it. An
 amendment your own client sends is carried as you sent it.
 
@@ -6668,8 +6959,11 @@ Patient Access API.)
   adaptive address the package's answer names. Where the gateway re-keyed that
   address to its own ingress, a round sent to the plain
   `Questionnaire/$next-question` endpoint is routed by it, found in the round's
-  QuestionnaireResponse's contained Questionnaire. A round sent there is refused
-  when it carries no such address, or more than one distinct one. **CRD is CDS Hooks, not FHIR
+  QuestionnaireResponse's contained Questionnaire. From shn-gateway v1.18.0 a round
+  sent there that carries no such address is routed to the payer whose questionnaire
+  package, carried by the gateway, issued the Questionnaire it names, and refused when
+  no one payer did; before v1.18.0 it was refused. A round carrying more than one
+  distinct address is refused. **CRD is CDS Hooks, not FHIR
   REST** — it is named in `implementationGuide` and the descriptive text only;
   its own discovery document is served separately at `/cds-services`. The
   statement's `implementation.description` reads `(CRD 2.0.1, DTR 2.0.1, PAS
@@ -6736,16 +7030,15 @@ GET {provider-ingress}/.well-known/davinci-configuration
 At origination, the Smart Gateway selects — for every contract-mapped leg
 (the `pa.crd` / `pa.dtr` / `pa.pas` families named in §8.4) — the highest
 contract line **both** the originating build and the recipient share,
-deterministically; when they share none, it tries native reach and then a
-transform chain before it refuses (the order is below). Selection happens entirely at the originating gateway
+deterministically; when they share none, it tries native reach, and otherwise
+carries the leg as sent (the order is below). Selection happens entirely at the originating gateway
 edge; the Hub stays version-blind — it never inspects `contractVersion`,
 which lives inside the seal (§6.3).
 
 **From shn-gateway v0.62.0 a pair that shares no line is carried by default.**
 When selection reaches no line of the recipient's, the leg is carried at the
 originating gateway's own highest declared line, exactly as built, as if the
-two participants were integrated directly. Nothing is translated that no
-certified chain covers. The gateway records the carry: the observer event
+two participants were integrated directly. The gateway records the carry: the observer event
 `contract.line-carried`, and `request` in the exchange record's `LineCarried`
 (`answer` when an answer is stamped with another line than the leg routed).
 The same default applies, from shn-gateway v0.62.0, to a request frame claiming
@@ -6763,17 +7056,12 @@ v0.62.0: a gateway whose participant sets `REQUIRE_SHARED_LINE=true` refuses
 such a pair as `routing`. The setting never changes the line a pair that
 shares one routes at.
 
-**From shn-gateway v0.63.0 a gateway translates between IG lines only when its
-participant turns it on** (`TRANSLATE_IG_LINES=true` on its own gateway; it is
-optional and off unless set). A gateway that does not translate never takes the
-transform chain step below and never renames a questionnaire package answer
-(§7a.4): a pair that shares no line is built natively at a line the recipient
-declares where the gateway can, and otherwise carried as sent and recorded, as
-above. A gateway that translates takes the chain step where a certified
-translation exists; from shn-gateway v0.63.0 it never plans a chain whose only
-outcome would be a refusal (one that takes a gated step upward, such as PAS
-2.0 to 2.1), and carries that pair as sent instead. Before v0.63.0 every
-gateway translated.
+**Translation between IG lines is not offered.** A gateway translates only under
+`TRANSLATE_IG_LINES=true`, a setting kept for SHN's own testing and off unless set (from
+shn-gateway v0.63.0; before it, every gateway translated). A gateway that does not translate
+never renames a questionnaire package answer (§7a.4): a pair that shares no line is built
+natively at a line the recipient declares where the gateway can, and otherwise carried as sent
+and recorded, as above.
 
 - **A silent recipient** (no `contractVersions` declared at all — the default
   for a holder that has never registered the field, §2.3) is not treated as
@@ -6787,9 +7075,8 @@ gateway translated.
   recipient that declares tokens but shares no declared line with this build
   for the leg's contract — or omits the contract entirely from a non-empty
   declaration — gets no shared-line route; the leg then goes to native reach
-  and a transform chain (below), and fails closed when neither reaches the
-  recipient (a recipient that omits the contract offers no line for either to
-  reach); from shn-gateway v0.62.0 it fails closed only under
+  (below), and fails closed when it does not reach the recipient (a recipient
+  that omits the contract offers no line for it to reach); from shn-gateway v0.62.0 it fails closed only under
   `REQUIRE_SHARED_LINE=true`, and is carried by default (above). This is deliberately **stricter** than the
   operator connectivity-check drift rule, which treats silence on
   one contract as "not drift": routing compares two parties' capabilities to
@@ -6801,17 +7088,19 @@ gateway translated.
   declared tokens; a duplicate declared token (admission validates shape only
   and tolerates duplicates by design — the same `messageFrames` precedent)
   collapses to one entry; a recipient whose declaration omits the contract is
-  shown as declaring `(contract not declared)`. A leg routed to a registered
-  recipient that declares a line of the contract also ends in a parenthetical
-  naming the missing bridge ingredient (see "Refusal grammar" below). Verbatim
-  example — this gateway declares `pa.pas@2.0` only, with validator lanes for
-  its own lines, and `acme-payer` has declared `pa.pas@3.0` only:
+  shown as declaring `(contract not declared)`. A participant's gateway, which
+  does not translate, ends the message at `no bridge available`. Verbatim
+  example — this gateway declares `pa.pas@2.0` only, and `acme-payer` has
+  declared `pa.pas@3.0` only:
 
   ```json
-  {"error":"no shared contract line for pa.pas (leg pas-claim): this gateway speaks pa.pas@2.0; recipient \"acme-payer\" declares pa.pas@3.0 — no bridge available (no configured validator lane for line 3.0)"}
+  {"error":"no shared contract line for pa.pas (leg pas-claim): this gateway speaks pa.pas@2.0; recipient \"acme-payer\" declares pa.pas@3.0 — no bridge available"}
   ```
 
-  The message ends at `no bridge available`, with no parenthetical, in three
+  A gateway SHN sets to translate for its own testing adds, for a leg routed to a
+  registered recipient that declares a line of the contract, a parenthetical
+  naming the missing bridge ingredient (see "Refusal grammar" below). Even there
+  the message ends at `no bridge available`, with no parenthetical, in three
   cases: the foreign Da Vinci peer filter below (the recipient is named
   `"partner Da Vinci endpoint"`), a recipient whose declaration omits the
   contract, and a gateway that itself declares no line of the contract.
@@ -6893,10 +7182,9 @@ matters only when two declared sets share no line:
   recipient declares that this build can natively build and has a `$validate`
   lane for (a default lane counts once it has passed its readiness
   qualification), even though this deployment does not declare it. (3) A
-  **transform chain** (below), only when native reach finds no line, and from
-  shn-gateway v0.63.0 only on a gateway that translates (`TRANSLATE_IG_LINES=true`).
-  (4) The
-  legible `422` refusal above, naming the missing ingredient; from shn-gateway
+  transform chain, only when native reach finds no line, and only on a gateway
+  set to translate for SHN's own testing (above). (4) The
+  legible `422` refusal above; from shn-gateway
   v0.62.0, only under `REQUIRE_SHARED_LINE=true`, and by default the carry at
   the originator's own highest declared line. Steps (2) and (3) need a `$validate`
   lane at every level, so a gateway at `none` with no validator never takes
@@ -6922,71 +7210,32 @@ matters only when two declared sets share no line:
   carried nor refused. See the gateway's
   `docs/CONFIGURATION.md` for the opt-in procedure and the change window.
 
-**Cross-version translation, and what a carry-extension partner may see on the
-wire (2026-08-12).** When no shared declared line and no native-reach line
-exist for a leg, routing on a gateway that translates (from shn-gateway v0.63.0,
-`TRANSLATE_IG_LINES=true`; before it, every gateway) tries one more thing before
-carrying or refusing: a **transform chain** — per-adjacent-step modules (`pa.pas`/`pa.dtr`: `2.0↔2.1`, `2.1↔2.2`,
-composed for longer hops) that adapt this build's own bytes to the
-recipient's declared line. Native reach always wins over a chain when both
-are available — a chain is the bridge of last resort, for a line this build
-does not natively speak. A partner on the other end of a chained leg may therefore see two
-things a same-line exchange never carries:
+**Refusal grammar, verbatim.** Each parenthetical names a bare **line**, never a
+repeated `contract@line` token, so it cannot duplicate a token already named
+earlier in the same message:
 
-- A **`shn-carried-content` extension**, wherever a downcast has no honest
-  slot in the target line for an element the source line carried (e.g. a 2.2
-  `authorizationNumber` downcast to 2.0/2.1). It holds the original element,
-  byte-faithful, plus its source line, so a later upcast restores it exactly.
-  This is the network's no-silent-loss policy: an element with nowhere to go
-  is **carried**, never dropped, and a Provenance resource with an attached
-  `shn-loss-report` extension travels alongside the transformed payload
-  (payload-internal only, in the leg's observer stream, or both, depending on
-  target-profile tolerance — never an envelope/`Metadata` field, so the Hub
-  stays version-blind).
-- A payload built at a line **older or newer** than what this build's own
-  declared set advertises — the chain's target is the *peer's* declared
-  line, not this build's.
-
-**Gated-overlay semantics.** Selection has a per-peer gate for a partner that
-rejects unknown extensions. A gated peer never receives a lossy chained leg (one
-whose worst step is `carry` or `gated`); the leg refuses at selection instead,
-legibly, rather than strip the carried content to look clean. A chain whose every
-step is `full` (lossless both ways) still reaches a gated peer normally — the
-overlay gates *lossy* legs, not translation itself. **No peer is gated today:** no
-registry entry carries the overlay and no setting turns it on, so a deployed
-gateway does not give the `gated overlay` refusal below.
-
-**Refusal grammar, verbatim.** A no-bridge outcome to a registered recipient is
-the same legible `422` as above, ending in a parenthetical that names the missing
-ingredient for the highest line the recipient declares. It names a bare **line**,
-never a repeated `contract@line` token, so it cannot duplicate a token already
-named earlier in the same message:
-
-- `"no configured validator lane for line …"` — this gateway has no `$validate`
-  lane for that line (the example above). A gateway has lanes only for lines this
-  build speaks natively, so a line no build speaks, such as `pa.pas@2.3` or
-  `pa.pas@3.0`, ends here.
-- `"no transform chain bridges to line …"` — a lane serves that line, but no
-  chain from this gateway's declared lines reaches it.
-- `"chain to line … refused for this peer (gated overlay: chain contains a lossy
-  step)"` — a chain exists but every candidate is too lossy for a gated peer (no
-  peer is gated today, above).
-- `"no bridge to the pinned line … remains available"` — on a pended exchange's
+- `"no configured validator lane for line …"` — only on a gateway SHN sets to
+  translate for its own testing: a no-bridge outcome to a registered recipient
+  names this ingredient for the highest line the recipient declares when the
+  gateway has no `$validate` lane for that line. A gateway has lanes only for
+  lines this build speaks natively, so a line no build speaks, such as
+  `pa.pas@2.3` or `pa.pas@3.0`, ends here. A participant's gateway ends the
+  message at `no bridge available` instead (the example above).
+- `"no bridge to the pinned line … remains available"` — on every gateway, on a pended exchange's
   resume leg only: the pin's original bridge stopped existing between origination
   and resume. From shn-gateway v0.63.0 only under `REQUIRE_SHARED_LINE=true`; by
   default the follow-up is carried at the gateway's own line. From shn-gateway v0.63.0 a gateway at `none` resumes at a pinned line it
   declares with or without a lane for it.
 
-**Ingress stays tolerant, not translating.** A non-native inbound line is
-still a legible 422 (§8.6's earlier "native capability vs. declared set"
-rules) until its own transform module pair ships — chained translation runs
-egress-only today. See the gateway's `docs/CONFIGURATION.md` for
-the operator-facing lane configuration.
+**Ingress does not translate.** A non-native inbound line is a legible 422
+(§8.6's earlier "native capability vs. declared set" rules). See the gateway's
+`docs/CONFIGURATION.md` for the operator-facing lane configuration.
 
 ### 8.7 Extension preservation (carry survivability)
 
-When two parties share no native line for a contract, the originating gateway
-may bridge them with a transform chain (§8.6). A downcast that has no
+Translation between IG lines is not offered (§8.6), so a participant's gateway
+sends no carried content. This section applies only where a gateway SHN sets to
+translate for its own testing bridges two lines with a transform chain (§8.6). A downcast that has no
 target-line slot for an element **carries** it, byte-faithfully, inside a
 registered extension —
 `http://smarthealth.network/fhir/StructureDefinition/shn-carried-content` — so
@@ -7019,6 +7268,196 @@ property. Until then, build to the rule: preserve what you do not recognise.
 
 ### Changelog
 
+- **2026-12-04 — From the network's deploy, a holder's declared token claims lapse unless its system renews them, and a refused older declaration that states other claims clears them (§2.3, §2.4, §2.5, §4.2).**
+  Changed: `GET /holders` serves a holder's `tokenClaims` only while the capabilities
+  declaration that holds them is younger than 24 hours, by the registrar's clock against the
+  declaration's issue time, and serves an older one's as none, the key absent; the network
+  reads them the same way from its next read of the feed (keeping the feed it last read while
+  the registrar cannot be reached), so it names a custodian in a token only for holders whose
+  declarations are live. A Smart Gateway from shn-gateway v1.18.0 re-declares every 6 hours
+  while it runs, so a running one never lapses, and a system rolled back to a release that
+  never declares has its claims lapse within 24 hours without a Trust operator's clear. The
+  registrar keeps the claims and their time, and the operator view adds
+  `tokenClaimsDeclaredAt`, `tokenClaimsAgeSeconds` and `tokenClaimsLapsed`.
+  Changed: a declaration refused `409` as not newer than the one held clears the held token
+  claims when its own are not them (compared as sets, absent and `[]` alike), recorded as
+  `token-claims-cleared` with `scope` `older-declaration-with-other-claims`; it is still
+  answered `409`. One stating the held claims keeps them, and a declaration refused before
+  this (a replayed assertion, for one) clears nothing, except an older declaration replayed
+  within its assertion's lifetime once the registrar no longer remembers the assertion, as
+  after a restart, which is refused `409` and
+  clears the held claims as any such declaration does.
+
+- **2026-12-04 — From shn-sdk v1.20.0, the message frame's allowlist adds `Accept`, `format` and `edited`, and the capability `v1hdr` declares a holder reads them (§2.3, §6.3).**
+  Added: `Accept` (`FrameHeaderAccept`) and `format` (`FrameHeaderFormat`), request-frame headers
+  for the `Accept` field and the `_format` parameter a requester's system sent, carried exactly as
+  sent; and `edited` (`FrameHeaderEdited`), an answer-frame header naming the registered edits the
+  answering side's gateway made, by id, which `ParseFrameEdited` reads by structure in the
+  network's edit-id shape (`IsEditID`), at most 16 (`MaxFrameEdits`; `ErrFrameEdited`
+  otherwise). Added: the `requestFrames` token `"v1hdr"` (`RequestFrameV1Hdr`):
+  a holder's gateway that declares it reads `Prefer`, `Accept` and `format` on a request of any
+  leg, and `edited` on an answer. This SDK does not stamp it. A value the frame's JSON would
+  change is refused where it is made, and a decoder from before them drops all three without
+  error. No Smart Gateway frames them yet.
+
+- **2026-12-03 — From shn-gateway v1.19.0, a PAS request keeps the media type its sender declared, and a payer's `Location` on a `2xx` is removed under a registered edit (§6.3).**
+  Changed: a provider's gateway frames a PAS submit, update or inquiry from its system with the
+  FHIR JSON media type the system declared (`application/fhir+json` or `application/json`, with
+  its parameters), as it frames a DTR operation, and the payer's gateway sends the payer's system
+  that type as `Content-Type`, with the matching `Accept`. Before v1.19.0 every PAS request was
+  framed and sent `application/fhir+json`. Every published payer's gateway that accepts request
+  frames, as each does by default, already sends the framed type, so the change needs only the
+  provider's gateway at v1.19.0. Also from v1.19.0, a payer's
+  gateway removes the `Location` its system states on a `2xx` answer to a CDS Hooks request, a
+  DTR operation, a PAS request, a coverage eligibility request or a CDex attachment submission
+  as registered edit E-24 (`answer-location-remove`), recorded in its exchange record: the address
+  is in the payer's own system, and earlier releases left it out without a record. What reaches
+  the provider's system is unchanged. On a notification delivery's answer and a CDex Task read's
+  answer the `Location` is still left out without a record.
+
+- **2026-12-03 — From shn-sdk v1.20.0, the leg table names `crd-visit`, a CRD client's `appointment-book`, `encounter-start` and `encounter-discharge` calls, ahead of its taxonomy row (§4.3, §7a).**
+  Added: the leg table names `crd-visit` (with the `pa.` prefix), one leg for a CRD client's
+  `appointment-book`, `encounter-start` and `encounter-discharge` CDS Hooks calls to a payer. It
+  is marked with the shn-gateway release planned to carry its taxonomy row
+  (`TransactionTypeSince`), and has the answer envelope `json`, as the other CDS Hooks legs. Its
+  answer limit is the network's 8 MiB. Until its taxonomy row, the network routes it nowhere, and
+  no gateway frames or serves it; §4.3 lists the leg once its row lands.
+
+- **2026-12-03 — From shn-gateway v1.19.0, a payer's system is told which provider the network authenticated as the sender of each eligibility, DTR and documentation submission request (§6.1a).**
+  Added: each call a payer's gateway makes to its participant's own system within a provider's
+  coverage eligibility request (the forward to the payer's declared eligibility endpoint, or each
+  read of its system of record the answer is built from), its DTR questionnaire requests
+  (`$questionnaire-package` and each `$next-question` round) and its documentation submission
+  (`$submit-attachment`) carries `X-SHN-Requester`, as within a provider's PAS request from
+  shn-gateway v1.18.0. It is on by default, with no setting, and changes no body.
+  Changed: on these legs a sender the network cannot state reaches nothing of the payer's system.
+  One the payer's gateway does not hold when the leg opens is answered with that gateway's own
+  `500`, its own failure, recorded as such and never as a refusal; one it holds in a role the
+  leg does not take as its sender's is refused `403` on `authority`, at every conformance level.
+  Before v1.19.0 such a request was carried, naming no sender.
+
+- **2026-12-03 — From shn-gateway v1.18.0, the closed shape of a topic Subscription does not read its `meta.profile`, and carries a `channel.payload` left out whose content is stated (§6.3).**
+  Changed: on the PAS topic's and the HRex Task topic's subscribe legs, a Subscription is held to
+  its topic by its `criteria` alone. One whose `meta.profile` names PAS's own Subscription
+  profile alone (PAS 2.1.0's, as its example writes it), any other profile, or none reaches the
+  notifier's system as sent, the network adding no profile, and the notifier's own answer
+  reaches the subscriber as sent. A Subscription that states no `channel.payload` value, its
+  content stated on `_payload`, is carried too. Before v1.18.0 either was refused `403` on
+  authority.
+  Changed: the refusal of an extension outside the Backport IG's allowlist, still `403` on
+  authority, says why: the network cannot tell whether an extension it does not know widens
+  what the notifier's system sends, or to whom.
+  Unchanged: a `criteria` other than the topic's canonical, a payload stated as anything but
+  `application/fhir+json`, a content outside the topic's, a channel stating no payload and no
+  content at all (its notifications would carry no body, which the notification leg cannot bind
+  to a subject), a Backport channel-type extension on `channel.type` (it would deliver around
+  the network's notification address), and a `modifierExtension` are refused `403` on
+  authority; the refusals of those two channels now say why.
+
+- **2026-12-03 — From shn-gateway v1.18.0, a payer's error answer reaches the provider's system with its `ETag`, `Last-Modified` and `Retry-After` (§6.3).**
+  Changed: a payer's `4xx` or `5xx` keeps its status, media type and body, as before, and now
+  its `ETag`, `Last-Modified` and `Retry-After` too, as its `2xx` has since v1.3.0, on every Da
+  Vinci ingress route, so a provider can honour a payer's back-off on `429` or `503` as it would
+  directly. Each is carried as sent; one a frame cannot carry is left out and recorded. A refusal
+  a gateway writes itself states none of the payer's headers, and the network's own `503`s keep
+  their own `Retry-After`. No other header of an answer is carried: a `WWW-Authenticate`
+  challenge on a payer's `401` or `403` is about its gateway's own credential to its system and
+  names an address inside that system. Before v1.18.0 a non-`2xx` carried none of these headers.
+
+- **2026-12-03 — Hosted gateways and translation between IG lines are not offered (§2.3a, §2.4, §6.3, §7a.4, §8.6, §8.7).**
+  Documented, with no change in behaviour. The sections that presented translation between IG
+  lines as a participant's opt-in are removed: §8.6 now says it is not offered and that
+  `TRANSLATE_IG_LINES` is kept for SHN's own testing, and §8.7 applies only to a gateway SHN sets
+  to translate. Where this document described hosted tenants, it now describes gateways SHN runs
+  for its own testing; hosted gateways are not offered to participants. The §7a.4 row for answer
+  names carried across a DTR line says a participant's gateway carries the answer exactly. Across
+  IG lines the network carries every message as sent (§8.6), as before.
+
+- **2026-12-03 — From shn-gateway v1.18.0, a PAS Subscription may name another filter parameter beside its organization filter (§6.3).**
+  Changed: a payer's gateway carries another parameter beside the organization filter as
+  written, with a modifier, a comparator or a value list, and the payer's system answers it.
+  Before v1.18.0 it refused any other parameter `403` on authority. A parameter a payer's system
+  could read as the organization filter (`org-identifier`, `orgIdentifier` or `identifier`, any
+  case, hyphen or underscore variant of these, or one with a modifier or after a resource type)
+  counts as the organization filter, so beside it is refused `403` on authority as the filter
+  twice. The organization filter listed for a resource other than `ClaimResponse` is refused
+  `403` on authority.
+
+- **2026-12-03 — From shn-gateway v1.18.0, a facility's Smart Gateway refuses a federated query whose token names another custodian (§4.2).**
+  Added: the facility's gateway refuses `403`, on per-leg authority at every conformance level,
+  a federated query whose token names a custodian other than the facility, an OperationOutcome
+  naming `authz token's custodian is not the recipient`, the Hub's sentence for the same rule.
+  It refuses before it reads a record or asks the consent service. A token naming the facility,
+  or naming no custodian, is answered as before. The network mints no custodian yet, so no
+  exchange meets it until it does.
+
+- **2026-12-03 — From shn-gateway v1.18.0, a PAS decision notification's ClaimResponse that names no `applicationReceiverCode` reaches the provider; one with no ClaimResponse is refused on its patient (§6.3).**
+  Changed: a payer's gateway checks a ClaimResponse's `applicationReceiverCode` only when it
+  names one. PAS 2.0.1 and 2.1.0 define no such extension, and at 2.2.1 the receiver code is
+  optional; the address the payer's gateway minted for the one Subscription holds the
+  notification to its subscriber. Before v1.18.0 a ClaimResponse naming none was refused `403` on
+  authority. A code naming another provider's identifier, or one the gateway cannot read, is still
+  refused `403` on authority. A notification whose content carries no ClaimResponse is refused
+  `422` on authority, its patient unidentifiable: the leg names the patient its ClaimResponse
+  names, for its token and its Audit Plane record. Before v1.18.0 it was refused `403`. A
+  ClaimResponse whose extensions, or its TransmissionIdentifiers extension's own, are not an
+  array of objects is refused `403` on authority, its receiver unreadable; before v1.18.0 an
+  element that was not an object was passed over.
+
+- **2026-12-03 — From shn-sdk v1.20.0, the leg table names a DTR client's `ValueSet/$expand` and `$log-questionnaire-errors` legs, ahead of their taxonomy rows, and `WithDTRExpandAndErrorLog` states the two operations (§8.4).**
+  Added: the leg table names `dtr-valueset-expand` and `dtr-questionnaire-error-log` (each with
+  the `pa.` prefix), each marked with shn-gateway v1.19.0, the release planned to carry its
+  taxonomy row (`TransactionTypeSince`), and each with the answer envelope `fhir`. The expand leg
+  carries a DTR client's `ValueSet/$expand` to a payer, the error-log leg its
+  `Questionnaire/$log-questionnaire-errors` report; neither names a patient. Until a leg's
+  taxonomy row, the network routes it nowhere, and no gateway frames or serves it; §4.3 lists
+  each leg once its row lands. The expand leg's answer limit is the questionnaire answer's,
+  16 MiB for the body and 22 MiB for its envelope (`MaxResponseBodyBytesFor`,
+  `MaxResponseBytesFor`): the value sets a package leaves out for their size are the ones a
+  client expands. The error-log leg's is the network's 8 MiB.
+  Added: `WithDTRExpandAndErrorLog` returns a provider ingress statement with
+  `$log-questionnaire-errors` (the DTR OperationDefinition, one canonical at every DTR line)
+  after its `Questionnaire` entry's operations, and `$expand` (FHIR R4's `ValueSet-expand`)
+  after its `ValueSet` entry's, the entry added when it has none. Each is documented as reaching
+  the payer whose questionnaire package, carried by the gateway, issued what the call names, and
+  refused when the call names no one such payer; a report of errors must hold no PHI. A gateway
+  states them only from the release that serves them; `BuildProviderIngressCapabilityStatement`
+  alone states neither. It refuses, as `ErrDTRExpandAndErrorLog`, a statement it cannot add to
+  without losing or repeating something, an operation already stated among them.
+  Changed: `BuildProviderIngressCapabilityStatement`'s `$next-question` documentation says how
+  shn-gateway v1.18.0 routes a round with no address the gateway re-keyed (the shn-gateway
+  v1.18.0 `$next-question` entry).
+
+- **2026-12-03 — From shn-gateway v1.18.0, a `$next-question` round sent to the plain endpoint with no address the gateway re-keyed is routed to the payer that issued its Questionnaire (§8.4).**
+  Changed: such a round is routed to the payer whose questionnaire package, carried by the
+  gateway, issued the Questionnaire it names, and refused `422` (routing) when no one payer did;
+  a gateway that cannot read its record answers `503`, as its own failure. Before v1.18.0 every
+  such round was refused. A gateway records, from each questionnaire package answer it carries,
+  which payer issued each Questionnaire and ValueSet canonical in it, at which line: no
+  questionnaire content and no patient value. A gateway on v1.18.0 still documents the old
+  refusal in its provider ingress statement (`GET /metadata`), whose text comes from the shn-sdk
+  release it pins; the text says the new routing from shn-sdk v1.20.0.
+
+- **2026-12-03 — From shn-gateway v1.18.0, a Smart Gateway declares the `custodian` token claim, and declares its capabilities again while it runs (§2.4).**
+  Added: a gateway declares, with its capabilities, the token claims its SDK understands
+  (`tokenClaims`), today `"custodian"`. The network names a custodian in a token only for a
+  pair whose holders both declare it, and names none yet. Changed: a running gateway declares
+  its capabilities again every 6 hours, each wait moved by up to a tenth either way, so the
+  network can treat a declared claim that is not renewed as none. A renewal that fails is
+  retried until the next is due and never stops the gateway, and a `409` waits for the next
+  renewal, where before it was not resent until the next start. A gateway rolled back to a
+  release from shn-gateway v1.1.0 on clears the claim at its first start, since that release
+  declares without it; one rolled back to a release that never declares stops renewing it.
+
+- **2026-12-03 — From shn-gateway v1.18.0, a PAS Subscription's organization filter is named `org-identifier` or `orgIdentifier` (§6.3).**
+  Changed: a payer's gateway takes `orgIdentifier`, the name the PAS topic's `canFilterBy` and
+  the IG's example Subscriptions use, as the same organization filter as `org-identifier`, the
+  PAS specification's name, at every PAS line, under the same rule for its values, and carries
+  it as written. Before v1.18.0 it refused `orgIdentifier` `403` on authority. A filter naming
+  both is the filter twice, refused `403` on authority. `identifier`, 2.0.1's narrative name,
+  stays refused `403` on authority: the leg settles no IG line, so nothing in the message tells
+  the gateway a Subscription is 2.0.1's.
+
 - **2026-12-02 — This document's scope is both SHN networks, preview and production.**
   Documented, with no change in behaviour: the scope line read "Preview environment — synthetic
   data only … Not for production deployment" and named PDex among the worked flows. It now names
@@ -7037,6 +7476,26 @@ property. Until then, build to the rule: preserve what you do not recognise.
   named three, `cdex-attachment-request`, `cdex-task-status` and `cdex-task-subscribe`. It now also
   names `pas-subscription-signal` and `pas-subscription-notify`, the payer's requests since
   shn-gateway v1.16.0, as the leg table and the leg taxonomy already had them.
+
+- **2026-12-02 — From shn-gateway v1.18.0, a payer's system is told which provider the network authenticated as the sender of each PAS request (§6.1a).**
+  Added: each call a payer's gateway makes to its participant's own system within a provider's
+  PAS request (the submission, its update, the inquiry, and each interaction of a Subscription to
+  the PAS topic, the gateway's own read before an update, a delete or a `$status` included), and
+  each read of its system of record within those legs, carries `X-SHN-Requester: <provider
+  participant id>; identifiers="<system>|<value> …"`, naming the provider and the NPIs the
+  network's registry attests for it, in the form a provider's system receives naming the payer
+  on the CDex legs. It is on by default, with no setting, and changes no body: a payer's system
+  that ignores it receives what it received before. A claim whose provider organization is not
+  one the network attests for the sender is carried, and raises the observer event
+  `pas.requester-differs`; it is never refused. The headers a gateway sets on its calls to its
+  participant's own system are a closed list, stated in §6.1a.
+  Changed: on these legs and on the CDex legs a payer sends a provider, a sender the network
+  cannot state reaches nothing of the participant's system. One the recipient's gateway does
+  not hold when the leg opens is answered with that gateway's own `500`, and one it holds in
+  a role the leg does not take as its sender's is refused `403` on `authority`, at every
+  conformance level. Before v1.18.0, on the CDex legs, each was carried with a header naming the
+  sender and no identifiers; on the PAS legs, a Subscription create or update was refused on its
+  filter, and every other request was carried with no header.
 
 - **2026-12-02 — From shn-gateway v1.18.0, a code system a validator on HAPI FHIR 9.0 cannot check is read as before (§8.1).**
   Changed: a validator on HAPI FHIR 9.0 reports a code system it cannot check as one
@@ -10069,10 +10528,12 @@ property. Until then, build to the rule: preserve what you do not recognise.
   naming no payer identifier is refused with its reason (`the payor Organization carries no
   identifier with both a system and a value, such as a NAIC code or payer id`, or
   `Coverage.payor references a resource that is not an Organization`); v0.60.0 answers the
-  bare text. Two different Organizations named by
+  bare text. Before shn-gateway v1.9.0, two different Organizations named by
   reference alone and left for the `fhirServer` read are `422 no payer identifier on member
   coverage: the request's coverages name more than one payor Organization by reference
-  alone`. Under
+  alone`; from v1.9.0 up to five are read, and more are `422 no payer identifier on member
+  coverage: the request's coverages name more payor Organizations by reference alone than
+  this gateway reads for one request (5)`. Under
   the old templates `_include=Coverage:payor` brought the Organization with the coverage, so
   such a request was routed with no read. Now it is routed only when the system of record
   resolves the payor as above or the `fhirServer` read succeeds, and is otherwise refused

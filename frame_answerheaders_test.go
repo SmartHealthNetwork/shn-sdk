@@ -51,7 +51,8 @@ func TestAnswerHeaders_RoundTripAsSent(t *testing.T) {
 // three operation address headers, then by the CDex Task's two headers, then
 // by the CDS service a CDS Hooks request names, and then by a topic
 // Subscription's five headers and the If-Match a subscriber's system sent on
-// its update or delete: an HTTP address into the payer's system (a
+// its update or delete, then by Prefer, and then by Accept, format and edited
+// (RequestFrameV1Hdr): an HTTP address into the payer's system (a
 // Location: taskLocation carries only a Task's path, never the provider's
 // address), a credential and a cookie are still neither produced nor
 // consumed, in any case (frame_headercase_test.go holds the allowlisted
@@ -61,13 +62,14 @@ func TestAnswerHeaders_NothingElseCrosses(t *testing.T) {
 		FrameHeaderOperationSubpath, FrameHeaderOperationBase, FrameHeaderOperationAddressTags,
 		FrameHeaderReadPath, FrameHeaderTaskLocation, FrameHeaderCDSService,
 		FrameHeaderSubscriptionEndpoint, FrameHeaderSubscriptionChannel, FrameHeaderStatedBase, FrameHeaderSubscriptionRequest,
-		FrameHeaderSubscriptionLocation, FrameHeaderIfMatch, FrameHeaderPrefer}
+		FrameHeaderSubscriptionLocation, FrameHeaderIfMatch, FrameHeaderPrefer, FrameHeaderAccept, FrameHeaderFormat, FrameHeaderEdited}
 	if got := slices.Sorted(maps.Keys(allowedFrameHeaders)); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
 		t.Fatalf("allowlist %q, want %q", got, want)
 	}
 	for _, name := range []string{
 		"Location", "Content-Location", "Set-Cookie", "Cookie", "Authorization", "WWW-Authenticate",
 		"Vary", "Cache-Control", "Link", "location", "SET-COOKIE", "authorization",
+		"_format", "Accept-Encoding", "Accept-Language", "X-SHN-Edited", "Edited-By",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := EncodeHTTPFrameHeaders(200, map[string]string{name: "x"}, nil); err == nil {
