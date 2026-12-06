@@ -372,11 +372,50 @@ const FrameHeaderFormat = "format"
 // absent when no edit was made, and carried exactly.
 const FrameHeaderEdited = "edited"
 
+// FrameHeaderRefusal is an answer-frame header: the rule a Smart Gateway
+// refused on (a network rule, or conformance for a check its participant opted
+// into), framed by that gateway only on an answer frame holding a
+// refusal it made itself, never on its participant's answer, which it carries
+// as sent. Its value is one of FrameRefusalRules, carried exactly. It is the
+// answering gateway's own claim, sealed under that gateway's key: the frame
+// does not say who wrote the answer's body, so a requester's gateway takes the
+// claim as its counterpart's gateway's, reads it (ParseFrameRefusal) only on a
+// non-2xx answer, and never passes it on to its system as an answer header. A
+// receiver that does not know it drops it without error, so it is framed to
+// every requester.
+const FrameHeaderRefusal = "refusal"
+
+// frameRefusalRules are the rules a FrameHeaderRefusal value names:
+// the closed refusal rules a Smart Gateway's exchange record holds, other
+// excepted.
+var frameRefusalRules = []string{
+	"authentication", "authority", "consent", "routing", "replay",
+	"integrity", "audit", "fidelity", "conformance", "limit",
+}
+
+// FrameRefusalRules returns the rules a FrameHeaderRefusal value names, in a
+// new slice.
+func FrameRefusalRules() []string { return slices.Clone(frameRefusalRules) }
+
+// ParseFrameRefusal reads a FrameHeaderRefusal value as the rule it names, by
+// structure alone: exactly one of FrameRefusalRules, in its one spelling. Any
+// other value names no rule (ok false), and the refusal is read as one its
+// gateway did not mark.
+func ParseFrameRefusal(v string) (rule string, ok bool) {
+	if slices.Contains(frameRefusalRules, v) {
+		return v, true
+	}
+	return "", false
+}
+
 // ErrFrameEdited is a FrameHeaderEdited value that is not a list of edit ids:
 // empty, an id outside the network's edit-id shape (IsEditID), an empty
 // element, a space, one id given twice, or more than MaxFrameEdits ids. A
-// frame that carries one is malformed framing, a failure of the frame's
-// integrity.
+// gateway does not read such a value as edit ids. What it does with the frame
+// is its own: one that is a comma-separated list of tokens may name edits in a
+// form a later release states, so a gateway discloses it as stated, and
+// refuses on the frame's integrity only a value that is not such a list
+// (PARTICIPANT_PROTOCOL.md §6.3).
 var ErrFrameEdited = errors.New("shnsdk: edited frame header is not a list of edit ids")
 
 // MaxFrameEdits is the most edit ids a FrameHeaderEdited value names: the
@@ -484,7 +523,8 @@ const (
 // a topic Subscription's headers (subscriptionEndpoint, subscriptionChannel,
 // statedBase, subscriptionRequest, subscriptionLocation) and If-Match with
 // notifications across the network, Prefer with a subscribe leg's return
-// preference, and Accept, format and edited with RequestFrameV1Hdr.
+// preference, Accept, format and edited with RequestFrameV1Hdr, and refusal
+// with a Smart Gateway's own refusal on an answer.
 var allowedFrameHeaders = map[string]bool{
 	"Content-Type": true, FrameHeaderContractVersion: true, FrameHeaderOperation: true,
 	FrameHeaderETag: true, FrameHeaderLastModified: true, FrameHeaderRetryAfter: true,
@@ -493,6 +533,7 @@ var allowedFrameHeaders = map[string]bool{
 	FrameHeaderSubscriptionEndpoint: true, FrameHeaderSubscriptionChannel: true, FrameHeaderStatedBase: true,
 	FrameHeaderSubscriptionRequest: true, FrameHeaderSubscriptionLocation: true, FrameHeaderIfMatch: true,
 	FrameHeaderPrefer: true, FrameHeaderAccept: true, FrameHeaderFormat: true, FrameHeaderEdited: true,
+	FrameHeaderRefusal: true,
 }
 
 // frameHeaderNames maps each allowlisted header's name, folded to ASCII lower
@@ -531,8 +572,9 @@ func asciiLower(s string) string {
 // path a gateway sends on as it reads it, cdsService, a service id the
 // recipient's system declared, a topic Subscription's headers, sealed
 // values, a base, an interaction and a location read byte for byte,
-// If-Match, Prefer, Accept and format, carried as sent, and edited, a list of
-// edit ids read byte for byte. Content-Type keeps the encoder's older rule.
+// If-Match, Prefer, Accept and format, carried as sent, edited, a list of
+// edit ids read byte for byte, and refusal, a rule read byte for byte.
+// Content-Type keeps the encoder's older rule.
 var exactFrameHeaders = map[string]bool{
 	FrameHeaderETag: true, FrameHeaderLastModified: true, FrameHeaderRetryAfter: true,
 	FrameHeaderOperationSubpath: true, FrameHeaderOperationBase: true, FrameHeaderOperationAddressTags: true,
@@ -540,6 +582,7 @@ var exactFrameHeaders = map[string]bool{
 	FrameHeaderSubscriptionEndpoint: true, FrameHeaderSubscriptionChannel: true, FrameHeaderStatedBase: true,
 	FrameHeaderSubscriptionRequest: true, FrameHeaderSubscriptionLocation: true, FrameHeaderIfMatch: true,
 	FrameHeaderPrefer: true, FrameHeaderAccept: true, FrameHeaderFormat: true, FrameHeaderEdited: true,
+	FrameHeaderRefusal: true,
 }
 
 // ErrFrameHeaderTooLarge is a header segment over the limit DecodeHTTPFrame

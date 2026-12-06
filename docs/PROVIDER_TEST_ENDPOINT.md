@@ -52,6 +52,10 @@ without deploying anything of your own.
 | `POST /dtr/payer/{payer}/{line}/{tag}/…/Questionnaire/$next-question` | yes | DTR — an adaptive questionnaire's next round, at the address the package you fetched here names, re-keyed to this endpoint by the gateway behind it: the payer's adaptive address under its DTR base, the base itself included, in which case `…` is empty (below; from shn-gateway v1.8.0) |
 | `POST /dtr/fetch-server/{payer}/{line}/{tag}/Questionnaire/$next-question` | yes | DTR — the same, for a questionnaire that marks itself adaptive with `true` instead of naming an address (from shn-gateway v1.8.0) |
 | `POST /Questionnaire/$next-question` | yes | DTR — an adaptive round, routed by the adaptive address its QuestionnaireResponse carries (below; from shn-gateway v1.8.0) |
+| `POST /dtr/payer/{payer}/ValueSet/$expand` | yes | DTR — expand a value set at the payer's own DTR base: one payer segment, the payer's participant id (from shn-gateway v1.19.0) |
+| `POST /ValueSet/$expand` | yes | DTR — expand a value set, routed to the payer whose questionnaire package, fetched through this endpoint, carried it (from shn-gateway v1.19.0) |
+| `POST /dtr/payer/{payer}/Questionnaire/$log-questionnaire-errors` | yes | DTR — report the errors a questionnaire raised, at the payer's own DTR base; the report must carry no patient data (from shn-gateway v1.19.0) |
+| `POST /Questionnaire/$log-questionnaire-errors` | yes | DTR — the same report, routed to the payer whose questionnaire package, fetched through this endpoint, carried the questionnaire it names (from shn-gateway v1.19.0) |
 | `POST /Claim/$submit` | yes | PAS — submit a prior-authorization request |
 | `POST /Claim/$inquire` | yes | PAS — ask the payer for the decision it holds on a submission (§1.6) |
 | `POST /CoverageEligibilityRequest/$submit` | yes | Coverage eligibility (IHE FAIS ITI-124) — ask the payer about a member's coverage (§1.7) |
@@ -60,6 +64,13 @@ without deploying anything of your own.
 | `GET /cdex/payers` | yes | CDex — the payers that take the submission, each with its return path (§5.4) |
 | `POST /Task` | yes | Federated query — ask a facility for one patient's named records, under that patient's consent (CDex task-based data request; §1.8) |
 | `GET /healthz` | no | Liveness |
+
+**A value set expansion and an error report.** The four `$expand` and `$log-questionnaire-errors`
+calls above reach a payer whose own gateway runs shn-gateway v1.19.0 or later. A payer gateway
+before v1.19.0 takes neither, so the call is answered `422 the recipient does not take
+<leg>: …`, refused on routing, and none reaches that payer's system. On this endpoint, the
+reference payers behind routes `00300` and `00301` take them once their gateways run
+shn-gateway v1.19.0; until then, a call to either is answered that `422`.
 
 **An adaptive questionnaire's rounds.** From shn-gateway v1.8.0 on this endpoint's gateway, a
 round is reachable here only at an address the gateway behind it re-keyed to this endpoint:
@@ -1327,7 +1338,7 @@ only that the endpoint could not reach the network's routing service.
 | Requests per client | 60 per minute | `429` |
 | Concurrent requests in flight, across every caller of the endpoint | 8 | `503` |
 | Request body | 5 MiB | `400` |
-| The payer's answer, as the network carries it | about 6 MiB | `502`, `X-SHN-Delivered: yes` |
+| The payer's answer, as the network carries it | about 6 MiB; from shn-gateway v1.19.0 at both gateways, 16 MiB for a DTR questionnaire package or value set expansion | `502`, `X-SHN-Delivered: yes` |
 | One forwarded call (CRD, DTR, PAS, coverage eligibility, CDex), from its arrival | 90 seconds | `408`, `504`, or the connection is closed |
 | Calls from one network address straight to a payer's host on the network, not through this endpoint | 2,000 per 5 minutes (about 6.7 a second) | `403` |
 
@@ -1339,7 +1350,10 @@ refuses its answer for size: `502` with `X-SHN-Delivered: yes`, and on a FHIR op
 `OperationOutcome` whose `diagnostics` is `response body too large` (from shn-gateway v1.12.0,
 with the delivered coding above; on CRD, the problem details above). Check the request's outcome
 before resending it. The network's own envelope around the answer counts toward the limit, so the
-exact figure varies slightly from call to call: plan for just under 6 MiB. This endpoint records at most 5 MiB of one answer: a larger answer it relays
+exact figure varies slightly from call to call: plan for just under 6 MiB. From shn-gateway v1.19.0, at this endpoint's
+gateway and the payer's both, a DTR questionnaire package answer
+(`$questionnaire-package`) or value set expansion (`ValueSet/$expand`) may be up to 16 MiB of body; one over 8 MiB is refused `502` with
+`Retry-After`, marked delivered, when a gateway or the Hub has no room to hold it now. This endpoint records at most 5 MiB of one answer: a larger answer it relays
 is shown on the call's page as answered with its body not captured whole, and that call is not
 rated.
 

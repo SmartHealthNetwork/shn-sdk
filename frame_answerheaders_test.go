@@ -62,14 +62,15 @@ func TestAnswerHeaders_NothingElseCrosses(t *testing.T) {
 		FrameHeaderOperationSubpath, FrameHeaderOperationBase, FrameHeaderOperationAddressTags,
 		FrameHeaderReadPath, FrameHeaderTaskLocation, FrameHeaderCDSService,
 		FrameHeaderSubscriptionEndpoint, FrameHeaderSubscriptionChannel, FrameHeaderStatedBase, FrameHeaderSubscriptionRequest,
-		FrameHeaderSubscriptionLocation, FrameHeaderIfMatch, FrameHeaderPrefer, FrameHeaderAccept, FrameHeaderFormat, FrameHeaderEdited}
+		FrameHeaderSubscriptionLocation, FrameHeaderIfMatch, FrameHeaderPrefer, FrameHeaderAccept, FrameHeaderFormat, FrameHeaderEdited,
+		FrameHeaderRefusal}
 	if got := slices.Sorted(maps.Keys(allowedFrameHeaders)); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
 		t.Fatalf("allowlist %q, want %q", got, want)
 	}
 	for _, name := range []string{
 		"Location", "Content-Location", "Set-Cookie", "Cookie", "Authorization", "WWW-Authenticate",
 		"Vary", "Cache-Control", "Link", "location", "SET-COOKIE", "authorization",
-		"_format", "Accept-Encoding", "Accept-Language", "X-SHN-Edited", "Edited-By",
+		"_format", "Accept-Encoding", "Accept-Language", "X-SHN-Edited", "Edited-By", "X-SHN-Refusal",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := EncodeHTTPFrameHeaders(200, map[string]string{name: "x"}, nil); err == nil {
